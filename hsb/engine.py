@@ -1,0 +1,337 @@
+"""The Engine: the one object a UI (web, Electron, Godot, ...) talks to.
+
+    engine = Engine.new(seed=42)
+    engine.set_team_plan("velocity", "normal")   # manager's weekly commands
+    report = engine.advance_week()                # simulate one week
+    data = to_data(report)                        # JSON-ready dict for the UI
+
+Each week runs in this order:
+    1. training and body growth for every player in every school
+    2. this week's games or calendar event (league round, tournament,
+       draft, transfer window, recruiting, graduation)
+    3. special events hook
+    4. weekly recovery
+    5. move the date forward (and roll over the school year after week 51)
+
+Everything random comes from the one seeded RNG in the Engine, so a save
+created with the same seed plays out the same way (no rerolling).
+"""
+from __future__ import annotations
+
+import os
+import pickle
+import random
+from dataclasses import dataclass, field
+
+from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec
+from .competitions import KnockoutResult, Standings, round_robin_rounds, run_knockout
+from .draft import run_draft
+from .game import GameResult, play_game
+from .hooks import Event, Hooks
+from .player import Player
+from .stats import add_game
+from .team import Team
+from .training import Assignment, end_of_week, grow_body, train_week
+from .world import GraduateRecord, World, create_world
+
+LEAGUE_DAY = 5   # weekend league games are on Saturday (weekday 5)
+
+# One weekly budget of coach time shared by training and scouting.
+COACH_HOURS_PER_WEEK = 10.0
+# Share of training efficiency lost when every hour goes to scouting.
+SCOUTING_TRAINING_COST = 0.6
+
+
+@dataclass
+class WeekReport:
+    year: int
+    week: int
+    month: str
+    phase: str
+    label: str
+    games: list[GameResult] = field(default_factory=list)       # every game this week
+    events: list[Event] = field(default_factory=list)
+    tournament: KnockoutResult | None = None
+
+    def user_games(self, team_id: str) -> list[GameResult]:
+        return [g for g in self.games if team_id in (g.home_id, g.away_id)]
+
+
+class Engine:
+    def __init__(self, world: World, hooks: Hooks | None = None, seed: int | None = None):
+        self.world = world
+        self.hooks = hooks or Hooks()
+        self.rng = random.Random(world.seed if seed is None else seed)
+        self.user_plan: dict[str, Assignment] = {}     # player id -> assignment
+        self.user_default: Assignment | None = None    # None = AI coach plans the week
+        self.user_approach = "normal"
+        self.scouting_hours = 0.0                      # of COACH_HOURS_PER_WEEK
+        self.results: list[GameResult] = []            # this school year's games
+        if not world.league_rounds:
+            self._start_year()
+
+    @classmethod
+    def new(cls, seed: int = 1, hooks: Hooks | None = None, **world_kwargs) -> "Engine":
+        return cls(create_world(seed=seed, **world_kwargs), hooks)
+
+    # ------------------------------------------------------------ manager commands
+    def set_assignment(self, player_id: str, a: Assignment) -> None:
+        """Give one player of the user's team a weekly assignment (kept until changed)."""
+        if player_id not in {p.id for p in self.world.user_team.roster}:
+            raise KeyError(f"{player_id} is not on the user's team")
+        self.user_plan[player_id] = a
+
+    def set_team_plan(self, focus: str, intensity: str = "normal") -> None:
+        """Default assignment for every user player without his own plan."""
+        self.user_default = Assignment(focus, intensity)
+
+    def clear_plans(self) -> None:
+        """Hand the user's team back to the AI coach."""
+        self.user_plan.clear()
+        self.user_default = None
+
+    def set_approach(self, approach: str) -> None:
+        """How the user's pitchers attack hitters ("normal", "attack", "careful")."""
+        self.user_approach = approach
+
+    def set_scouting_hours(self, hours: float) -> None:
+        """Spend part of the weekly coach-time budget on scouting (kept until changed).
+
+        Hours spent scouting are hours not spent at practice, so the user's
+        team trains less efficiently that week.
+        """
+        if not 0 <= hours <= COACH_HOURS_PER_WEEK:
+            raise ValueError(f"scouting hours must be 0-{COACH_HOURS_PER_WEEK:g}")
+        self.scouting_hours = hours
+
+    def training_factor(self, team: Team) -> float:
+        """Share of the week's training this team actually gets."""
+        f = self.spec.training_days
+        if team.is_user:
+            f *= 1 - SCOUTING_TRAINING_COST * self.scouting_hours / COACH_HOURS_PER_WEEK
+        return f
+
+    def _assignment(self, team: Team, p: Player) -> Assignment:
+        if team.is_user:
+            if p.id in self.user_plan:
+                return self.user_plan[p.id]
+            if self.user_default is not None:
+                return self.user_default
+        return team.policy.choose(p, self.world.week)
+
+    # ------------------------------------------------------------ saving
+    # Ironman: one save slot, written by the UI after every week. The RNG
+    # state is part of the save, so reloading replays the same future and
+    # rerolling a recruit class is impossible.
+    def save(self, path: str) -> None:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "wb") as f:
+            pickle.dump(self, f)
+
+    @staticmethod
+    def load(path: str) -> "Engine":
+        with open(path, "rb") as f:
+            return pickle.load(f)
+
+    # ------------------------------------------------------------ the week
+    @property
+    def spec(self) -> WeekSpec:
+        return CALENDAR[self.world.week]
+
+    def advance_week(self) -> WeekReport:
+        w, spec = self.world, self.spec
+        report = WeekReport(w.year, w.week, spec.month, spec.phase, spec.label)
+
+        # 1. training, scouting and growth
+        if self.scouting_hours:
+            report.events += self.hooks.scouting.scout_week(self, self.scouting_hours, self.rng)
+        for team in w.teams:
+            days = self.training_factor(team)
+            for p in team.roster:
+                if train_week(p, self._assignment(team, p), self.rng, days_factor=days) == "injury":
+                    report.events.append(Event("injury", f"{p.name} 훈련 중 부상 ({p.injury_weeks}주)",
+                                               team.id, p.id))
+                grow_body(p, w.week)
+
+        # 2. calendar event
+        if spec.event == "league1" or spec.event == "league2":
+            self._league_round(spec, report)
+        elif spec.event in TOURNAMENTS:
+            self._tournament(spec.event, report)
+        elif spec.event == "draft":
+            self._draft(report)
+        elif spec.event == "transfer_window":
+            report.events += self.hooks.transfers.on_window_week(self, self.rng)
+        elif spec.event == "recruit_commit":
+            self._recruit(report)
+        elif spec.event == "graduation":
+            self._graduate(report)
+
+        # 3. special events
+        report.events += self.hooks.events.on_week(self, spec, self.rng)
+
+        # 4. recovery
+        for team in w.teams:
+            for p in team.roster:
+                end_of_week(p)
+
+        # 5. date
+        w.week += 1
+        if w.week >= WEEKS_PER_YEAR:
+            self._roll_over(report)
+        return report
+
+    def run_weeks(self, n: int) -> list[WeekReport]:
+        return [self.advance_week() for _ in range(n)]
+
+    def run_year(self) -> list[WeekReport]:
+        """Simulate from now until the start of next school year."""
+        reports = [self.advance_week()]
+        while self.world.week != 0:
+            reports.append(self.advance_week())
+        return reports
+
+    # ------------------------------------------------------------ games
+    def play(self, home: Team, away: Team, day: int, allow_tie: bool) -> GameResult:
+        """Play one game with each side's pitching approach, and record it."""
+        def approach(defense: Team, offense: Team) -> str:
+            if defense.is_user:
+                return self.user_approach
+            return self.hooks.opponent_ai.choose_approach(defense, offense)
+
+        g = play_game(home, away, self.rng, day=day, allow_tie=allow_tie,
+                      home_approach=approach(home, away), away_approach=approach(away, home))
+        self.results.append(g)
+        add_game(self.world.season_stats, g)
+        return g
+
+    def _league_round(self, spec: WeekSpec, report: WeekReport) -> None:
+        league = spec.event
+        first = next(s.week for s in CALENDAR if s.event == league)
+        idx = spec.week - first
+        day = self.world.day(LEAGUE_DAY)
+        for region, rounds in self.world.league_rounds.items():
+            if idx >= len(rounds):
+                continue
+            table = self.world.standings[league][region]
+            for home, away in rounds[idx]:
+                g = self.play(home, away, day, allow_tie=True)
+                table.add(g)
+                report.games.append(g)
+
+    def qualifiers(self, key: str) -> list[Team]:
+        """Seeded field for a tournament: best first."""
+        t = TOURNAMENTS[key]
+        w = self.world
+        if t["qualify"] == "all":
+            return sorted(w.teams, key=Team.strength, reverse=True)
+        table = w.standings[t["qualify"]]
+        by_rank: list[list[tuple[float, Team]]] = [[] for _ in range(t["per_region"])]
+        for region, standings in table.items():
+            ids = standings.order([x.id for x in w.region_teams(region)])
+            for rank, tid in enumerate(ids[: t["per_region"]]):
+                by_rank[rank].append((standings.records[tid].pct, w.team(tid)))
+        # Region winners seeded first, then runners-up, and so on.
+        return [team for tier in by_rank for _, team in sorted(tier, key=lambda x: -x[0])]
+
+    def _tournament(self, key: str, report: WeekReport) -> None:
+        field_ = self.qualifiers(key)
+        res = run_knockout(TOURNAMENTS[key]["name"], field_, self.world.day(0), self.play)
+        report.games += res.games
+        report.tournament = res
+        self.world.history.append({
+            "year": self.world.year, "tournament": key, "name": res.name,
+            "champion": res.champion.id, "champion_name": res.champion.name,
+            "runner_up": res.runner_up.id, "rounds": res.rounds_reached,
+        })
+        report.events.append(Event("tournament", f"{res.name} 우승: {res.champion.name}",
+                                   res.champion.id))
+
+    # ------------------------------------------------------------ calendar events
+    def _draft(self, report: WeekReport) -> None:
+        seniors = [p for t in self.world.teams for p in t.roster if p.grade == 3]
+        picks = run_draft(seniors, self.rng)
+        self.world.draft_results.update(picks)
+        user_ids = {p.id for p in self.world.user_team.roster}
+        for pid, (rnd, pick) in sorted(picks.items(), key=lambda kv: kv[1][1]):
+            if pid in user_ids:
+                p = self.world.player(pid)
+                report.events.append(Event("draft", f"{p.name} 신인 드래프트 {rnd}라운드 지명 (전체 {pick}순위)",
+                                           self.world.user_team_id, pid, {"round": rnd, "pick": pick}))
+
+    def _recruit(self, report: WeekReport) -> None:
+        w = self.world
+        next_year = w.year + 1
+        for source in self.hooks.recruits:
+            for team_id, p in source.recruits(self, next_year, self.rng):
+                p.school_id = team_id
+                w.incoming.setdefault(team_id, []).append(p)
+                if p.origin != "random":
+                    kind = {"legend": "legend_arrival", "sibling": "alumni_return",
+                            "son": "alumni_return"}.get(p.origin, p.origin)
+                    report.events.append(Event(kind, f"{w.team(team_id).name}: {p.name} 입학 예정 ({p.origin})",
+                                               team_id, p.id))
+
+    def _graduate(self, report: WeekReport) -> None:
+        w = self.world
+        for team in w.teams:
+            leaving = [p for p in team.roster if p.grade == 3]
+            team.roster = [p for p in team.roster if p.grade != 3]
+            for p in leaving:
+                rnd, pick = w.draft_results.get(p.id, (None, None))
+                w.graduates.append(GraduateRecord(
+                    player_id=p.id, name=p.name, school_id=team.id, year=w.year,
+                    position=p.position, overall=p.overall(), family_id=p.family_id,
+                    constitution=p.con, legend_id=p.legend_id, draft_round=rnd, draft_pick=pick))
+                self.user_plan.pop(p.id, None)
+            if team.is_user:
+                report.events.append(Event("graduation", f"3학년 {len(leaving)}명 졸업", team.id))
+
+    def _roll_over(self, report: WeekReport) -> None:
+        """End of school year: reputation, pro seasons, grades up, freshmen in."""
+        w = self.world
+        self._update_reputation()
+        for g in w.graduates:
+            if g.draft_round is not None:
+                g.pro_seasons.append(self.hooks.pro_career.season_line(g, self.rng))
+        w.year += 1
+        w.week = 0
+        for team in w.teams:
+            for p in team.roster:
+                p.grade += 1
+            for p in w.incoming.pop(team.id, []):
+                p.grade = 1
+                p.joined_week = w.abs_week
+                team.roster.append(p)
+        w.draft_results.clear()
+        w.season_stats.clear()
+        self.results.clear()
+        self._start_year()
+
+    def _start_year(self) -> None:
+        w = self.world
+        regions = sorted({t.region for t in w.teams})
+        w.league_rounds = {}
+        w.standings = {"league1": {}, "league2": {}}
+        for region in regions:
+            teams = w.region_teams(region)
+            self.rng.shuffle(teams)
+            w.league_rounds[region] = round_robin_rounds(teams)
+            for league in ("league1", "league2"):
+                w.standings[league][region] = Standings()
+
+    def _update_reputation(self) -> None:
+        """Reputation drifts toward this year's results. It sets recruit quality."""
+        w = self.world
+        best_rounds: dict[str, int] = {}
+        for h in w.history:
+            if h["year"] != w.year:
+                continue
+            for tid, r in h["rounds"].items():
+                best_rounds[tid] = max(best_rounds.get(tid, 0), r)
+        for t in w.teams:
+            pcts = [w.standings[lg][t.region].records.get(t.id) for lg in ("league1", "league2")]
+            league = sum(r.pct for r in pcts if r) / 2
+            tourney = min(1.0, best_rounds.get(t.id, 0) / 4)
+            perf = 0.5 * league + 0.5 * tourney
+            t.reputation = max(0.02, min(0.98, t.reputation + 0.2 * (perf - t.reputation)))
