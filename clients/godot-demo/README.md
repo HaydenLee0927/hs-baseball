@@ -61,6 +61,21 @@
 스크린샷 자동 촬영 (문서용):
 `godot --path . -- --weeks=4 --group=pitcher --select=2 --tab=1 --shot=out.png`
 
+## 인트로 / 새 게임 흐름
+
+실행하면 바로 명단이 아니라 타이틀부터 시작합니다:
+타이틀 → 학교 고르기(기원 카드 3장) → 감독 부임 장면 → 첫 선수단 만남 → 첫 목표 → 첫 주.
+
+![학교 고르기](screenshots/intro-choose.png)
+
+- 카드 내용, 대사, 첫 목표는 모두 `hsb/origins.py` 의 데이터입니다. 화면(`intro.gd`)은 엔진이 보내 주는 것만 그립니다.
+  다른 시작 방식(부임 제안서, 감독 배경 고르기 등)을 시험하려면 `origins.py` 만 바꾸면 됩니다.
+- 세계 번호(시드)가 같으면 어떤 카드를 골라도 전설 유망주 배치는 같습니다.
+- 아이언맨은 학교 고르기 화면에서 고릅니다. 저장 창의 '새 게임'도 이 화면으로 옵니다.
+- 전신 픽셀 캐릭터(`figure.gd`, 약 4.7등신)는 초상화 부위 그림의 머리 + 임시로 그린 몸입니다.
+
+스크린샷: `godot --path . -- --intro=title|choose|appoint|squad|goal --origin=rural --seed=3 --line=2 --shot=out.png`
+
 ## Godot ↔ 파이썬 엔진 연결 방식
 
 ```

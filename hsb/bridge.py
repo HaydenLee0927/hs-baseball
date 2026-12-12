@@ -14,6 +14,9 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "save", "slot": "1"}
     {"cmd": "load", "slot": "1"}
     {"cmd": "new", "ironman": false, "seed": null}
+    {"cmd": "new", "origin": "fallen", "school_name": "청솔고", ...}  -> start from a school origin card
+    {"cmd": "origins"}         -> the origin cards for the new-game screen (origins.cards)
+    {"cmd": "intro"}           -> appointment scene, first squad, first goal (origins.intro)
     {"cmd": "quit"}
 
 Saves go to --saves-dir. Every advance also writes the "auto" slot (in ironman
@@ -32,6 +35,7 @@ import zlib
 
 from .calendar import CALENDAR, TOURNAMENTS
 from .engine import COACH_HOURS_PER_WEEK, Engine
+from . import origins
 from .game import GameResult
 from .player import Player
 from .saves import SaveError, list_slots, load_slot, save_slot
@@ -143,7 +147,7 @@ def state(engine: Engine) -> dict:
         "drills": {k: d.label for k, d in DRILLS.items()},
         "pitcher_drills": PITCHER_DRILLS, "hitter_drills": HITTER_DRILLS,
         "phase": spec.phase, "standings": standings(engine), "history": w.history,
-        "results": season_results(engine),
+        "results": season_results(engine), "first_goal": origins.goal_status(engine),
         "roster": [player_row(engine, p) for p in
                    sorted(team.roster, key=lambda p: (not p.is_pitcher, -p.grade, p.name))],
     }
@@ -170,10 +174,14 @@ class Session:
         self.saves_dir = saves_dir
         self.new_game(seed, ironman)
 
-    def new_game(self, seed: int | None, ironman: bool) -> None:
+    def new_game(self, seed: int | None, ironman: bool, origin: str | None = None,
+                 school_name: str | None = None) -> None:
         if seed is None:
             seed = random.SystemRandom().randrange(1, 2**31)
-        self.engine = Engine.new(seed=seed)
+        if origin is None:
+            self.engine = Engine.new(seed=seed)
+        else:
+            self.engine = origins.new_engine(seed, origin, school_name)
         self.ironman = ironman
 
     def autosave(self) -> None:
@@ -212,6 +220,10 @@ def handle(session: Session, msg: dict) -> dict:
     if cmd == "scout_config":
         engine.hooks.scouting.set_config(**{k: v for k, v in msg.items() if k != "cmd"})
         return scout(engine)
+    if cmd == "origins":
+        return {"cards": origins.cards()}
+    if cmd == "intro":
+        return origins.intro(engine)
     if cmd == "saves":
         return {"slots": list_slots(session.saves_dir), "ironman": session.ironman}
     if cmd == "save":
@@ -220,7 +232,8 @@ def handle(session: Session, msg: dict) -> dict:
         session.load(str(msg["slot"]))
         return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "new":
-        session.new_game(msg.get("seed"), bool(msg.get("ironman", False)))
+        session.new_game(msg.get("seed"), bool(msg.get("ironman", False)),
+                         msg.get("origin"), msg.get("school_name"))
         session.autosave()
         return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "assign":
@@ -228,12 +241,16 @@ def handle(session: Session, msg: dict) -> dict:
             msg["focus"], msg.get("intensity", "normal"), msg.get("pitch")))
         return {}
     if cmd == "advance":
+        goal_before = (origins.goal_status(engine) or {}).get("state")
         report = engine.advance_week()
         session.autosave()   # saves only happen between weeks
         uid = engine.world.user_team_id
         user_games = report.user_games(uid)
         games = [f"{g.away_name} {g.away_runs} : {g.home_runs} {g.home_name}" for g in user_games]
         news = [e.text for e in report.events if e.team_id in (None, uid)]
+        goal = origins.goal_status(engine)
+        if goal and goal["state"] != goal_before:
+            news.append(f"첫 목표 {'달성' if goal['state'] == 'done' else '실패'}: {goal['text']}")
         tour = None
         if report.tournament is not None:
             t = report.tournament

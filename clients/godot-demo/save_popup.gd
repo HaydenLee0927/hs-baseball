@@ -1,13 +1,12 @@
 extends Control
-## Save points: auto slot + 5 manual slots, and starting a new game
-## (optionally ironman: one slot, saved automatically every week, no manual save/load).
+## Save points: auto slot + 5 manual slots, and a way into the new-game flow
+## (intro.gd, where ironman is chosen: one slot, saved every week, no manual save/load).
 
 const MANUAL_SLOTS := ["1", "2", "3", "4", "5"]
 
 var m   # main.gd
 var title: Label
 var body: VBoxContainer
-var ironman_box: CheckBox
 var confirm: ConfirmationDialog
 var _pending: Callable
 
@@ -40,14 +39,10 @@ func build(main) -> void:
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 12)
 	v.add_child(m._pad(foot, 16, 12))
-	ironman_box = CheckBox.new()
-	ironman_box.text = "아이언맨 모드 (저장 1칸, 매주 자동 저장, 불러오기 없음)"
-	ironman_box.add_theme_color_override("font_color", m.INK)
-	ironman_box.add_theme_color_override("font_hover_color", m.INK)
-	ironman_box.add_theme_color_override("font_pressed_color", m.INK)
-	ironman_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(ironman_box)
-	foot.add_child(m._button("새 게임", m.GRASS, Color.WHITE, _ask.bind("새 게임을 시작할까요? 지금 진행은 자동 저장에만 남고, 새 게임이 자동 저장을 덮어씁니다.", _new_game)))
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(gap)
+	foot.add_child(m._button("새 게임", m.GRASS, Color.WHITE, _ask.bind("새 게임을 시작할까요? 학교를 고르고 부임하면, 지금 진행은 자동 저장에만 남고 새 게임이 자동 저장을 덮어씁니다.", _new_game)))
 	foot.add_child(m._button("닫기", m.SEL, m.INK, hide))
 
 	confirm = ConfirmationDialog.new()
@@ -148,8 +143,5 @@ func _load(slot: String) -> void:
 
 
 func _new_game() -> void:
-	var reply: Dictionary = m._call({"cmd": "new", "ironman": ironman_box.button_pressed})
-	if reply.is_empty():
-		return
-	m._on_new_state(reply["state"], "새 게임을 시작했습니다%s." % (" (아이언맨)" if ironman_box.button_pressed else ""))
 	hide()
+	m.intro.show_choose()

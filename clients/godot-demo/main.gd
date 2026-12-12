@@ -57,6 +57,7 @@ var season_view
 var scout_view
 var result_popup
 var save_popup
+var intro
 var view_buttons := {}
 var timeline: HBoxContainer
 
@@ -80,8 +81,7 @@ func _ready() -> void:
 	schedule = _call({"cmd": "schedule"}).get("weeks", [])
 	_render()
 	_log("[color=#6b6155]엔진 연결됨. 훈련을 정하고 '한 주 진행'을 누르세요.[/color]")
-	if not _call({"cmd": "saves"}).get("slots", {}).is_empty():
-		save_popup.open("이어하기")
+	intro.start(not _call({"cmd": "saves"}).get("slots", {}).is_empty())
 	_run_automation()
 
 
@@ -399,6 +399,11 @@ func _build_ui() -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.tab_changed.connect(func(i): tab_index = i)
 	dv.add_child(tabs)
+
+	# intro / new-game flow, drawn over everything else
+	intro = preload("res://intro.gd").new()
+	add_child(intro)
+	intro.build(self)
 
 
 func _toggle(text: String, cb: Callable, on_dark := false) -> Button:
