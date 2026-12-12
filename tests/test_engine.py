@@ -130,6 +130,22 @@ def test_serialize_hides_constitution():
     assert to_json(report)
 
 
+def test_rest_week_keeps_tired_ace_off_the_mound():
+    eng = Engine.new(seed=42)
+    team = eng.world.user_team
+    ace = team.pitchers_for(0)[0]
+    ace.fatigue = 75.0
+    eng.set_assignment(ace.id, Assignment("rest"))
+    for _ in range(2):   # both are league weeks
+        before = ace.fatigue
+        game, = eng.advance_week().user_games(team.id)
+        assert ace.id not in {line.player_id for line in game.pitching[team.id]}
+        assert ace.fatigue <= before - 25
+    eng.set_assignment(ace.id, Assignment("control"))
+    game, = eng.advance_week().user_games(team.id)
+    assert game.pitching[team.id][0].player_id == ace.id
+
+
 def test_knockout_has_champion():
     eng = Engine.new(seed=1)
     res = run_knockout("t", eng.world.teams[:13], 0, simple_play(random.Random(1)))

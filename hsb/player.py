@@ -71,6 +71,7 @@ class Player:
     injury_weeks: int = 0       # weeks left on the injured list
     suspended_weeks: int = 0    # weeks barred from games (transfer ban, discipline)
     rest_until_day: int = 0     # first day this player may pitch again (rest rule)
+    resting: bool = False       # on a rest week: pitches only if nobody else can
     # identity and story hooks
     family_id: str = ""         # shared by siblings and father/son (alumni return)
     legend_id: str | None = None

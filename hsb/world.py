@@ -105,6 +105,7 @@ def develop(p: Player, weeks: int, policy: TrainingPolicy, rng: random.Random) -
         end_of_week(p)
     p.fatigue = 0.0
     p.injury_weeks = 0
+    p.resting = False
 
 
 def make_team(rng: random.Random, team_id: str, name: str, region: str,

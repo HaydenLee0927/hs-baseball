@@ -121,6 +121,7 @@ def train_week(p: Player, a: Assignment, rng: random.Random,
     days_factor: share of a normal training week available (game weeks are shorter).
     coach_bonus: hook for coaching staff quality later.
     """
+    p.resting = a.focus == "rest"
     if p.injured:
         return None
     drill = DRILLS[a.focus]
