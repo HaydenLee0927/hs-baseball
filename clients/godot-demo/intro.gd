@@ -7,7 +7,7 @@ extends Control
 ## All text and choices come from the engine (`manager_options`, `offers`,
 ## `intro` commands of hsb.bridge, see hsb/origins.py), so a different start
 ## system only changes the Python side. Screenshots:
-## godot --path . -- --intro=manager|offers|appoint|squad|goal [--seed=N]
+## godot --path . -- --intro=manager|offers|appoint|squad|goal [--seed=N (fixed world, docs only)]
 ##     [--background=pro] [--points=coaching:2,network:3] [--offer=N] [--line=N] --shot=out.png
 
 const EMBLEM := {"fallen": Color("#8a6a2e"), "new": Color("#2a6fb0"), "rural": Color("#5b7f2a"),
@@ -24,10 +24,9 @@ var bg_cards := []          # [id, panel]
 var stat_rows := {}         # stat -> [pips HBox, value Label]
 var points_label: Label
 var name_edit: LineEdit
-var seed_edit: LineEdit
 var ironman_box: CheckBox
 var mgr_name := ""          # what the manager screen held, kept across the steps
-var seed_text := ""
+var seed_text := ""         # world seed: random at the first offers, then kept (never shown)
 var ironman := false
 var manager_figure: Figure
 var offer_reply := {}       # reply of "offers": seed, manager, offers
@@ -71,7 +70,7 @@ func start(has_saves: bool) -> void:
 		return
 	show_manager()
 	name_edit.text = args.get("name", "")
-	seed_edit.text = args.get("seed", "")
+	seed_text = args.get("seed", "")
 	if args.has("background"):
 		_set_background(args["background"])
 	for kv in String(args.get("points", "")).split(",", false):
@@ -98,6 +97,7 @@ func start(has_saves: bool) -> void:
 
 # ---------------------------------------------------------------- steps
 func show_title(has_saves: bool) -> void:
+	seed_text = ""
 	_clear("title")
 	var v := _center_column(Vector2(0, 0))
 	var t: Label = m._label("고교야구 키우기", 76, Color("#fff6e0"), m.title_font)
@@ -230,12 +230,6 @@ func show_manager() -> void:
 		stat_rows[k] = pips
 
 	var f := _footer(v)
-	f.add_child(m._label("세계 번호", 15, m.MUTED))
-	seed_edit = LineEdit.new()
-	seed_edit.placeholder_text = "비우면 무작위"
-	seed_edit.custom_minimum_size = Vector2(130, 0)
-	seed_edit.tooltip_text = "같은 번호면 같은 세계: 다른 학교들과 전설 유망주(어느 중학교, 몇 년에)가 같습니다."
-	f.add_child(seed_edit)
 	ironman_box = CheckBox.new()
 	ironman_box.text = "아이언맨"
 	ironman_box.tooltip_text = "저장 1칸, 매주 자동 저장, 불러오기 없음"
@@ -246,7 +240,6 @@ func show_manager() -> void:
 	f.add_child(m._button("뒤로", m.SEL, m.INK, _back_to_title))
 	f.add_child(m._button("부임 제안 받기  ▶", m.GRASS, Color.WHITE, show_offers))
 	name_edit.text = mgr_name
-	seed_edit.text = seed_text
 	ironman_box.button_pressed = ironman
 	_set_background(background if background != "" else bg_cards[0][0])
 	show()
@@ -302,7 +295,6 @@ func _manager_msg() -> Dictionary:
 
 func show_offers() -> void:
 	mgr_name = name_edit.text
-	seed_text = seed_edit.text.strip_edges()
 	ironman = ironman_box.button_pressed
 	var msg := {"cmd": "offers", "manager": _manager_msg()}
 	if seed_text.is_valid_int():
@@ -310,6 +302,7 @@ func show_offers() -> void:
 	offer_reply = m._call(msg)
 	if offer_reply.is_empty():
 		return
+	seed_text = str(offer_reply["seed"])   # going back keeps the same world and schools
 	_clear("ground")
 	var mgr: Dictionary = offer_reply["manager"]
 	var who: String = ("%s 감독님께" % mgr["name"]) if mgr["name"] != "" else "감독님께"
@@ -330,7 +323,7 @@ func show_offers() -> void:
 	school_edit.max_length = 8
 	school_edit.tooltip_text = "바꾸고 싶으면 고치세요"
 	f.add_child(school_edit)
-	var note: Label = m._label("세계 번호 %d%s" % [offer_reply["seed"], " · 아이언맨" if ironman else ""], 14, m.MUTED)
+	var note: Label = m._label("아이언맨 모드" if ironman else "", 14, m.MUTED)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	f.add_child(note)
 	f.add_child(m._button("뒤로", m.SEL, m.INK, show_manager))
@@ -416,6 +409,7 @@ func _begin() -> void:
 	m._on_new_state(reply["state"], "%s 감독으로 부임했습니다%s." % [reply["state"]["school"],
 		" (아이언맨)" if ironman else ""])
 	data = m._call({"cmd": "intro"})
+	seed_text = ""      # the next new game gets a new world
 	show_appointment()
 
 

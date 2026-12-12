@@ -72,11 +72,11 @@
 - 감독 능력치는 엔진에 실제로 들어갑니다: 지도력 = 훈련 효율, 스카우트 안목 = 유망주 범위 폭, 인맥 = 스카우트 인맥 + 더 좋은 학교의 제안.
 - 제안서마다 학교 사정(몰락한 명문, 신생팀, 시골 약체, 중위권, 지역 강호)이 있고, 사정이 선수단, 부임 장면 대사, 첫 목표를 정합니다.
 - 경력, 능력치, 학교 사정, 대사, 목표는 모두 `hsb/origins.py` 의 데이터입니다. 화면(`intro.gd`)은 엔진이 보내 주는 것만 그립니다.
-- 세계 번호(시드)가 같으면 무엇을 골라도 다른 학교들과 전설 유망주 배치는 같습니다.
+- 세계(시드)는 화면에 보이지 않습니다. 새 게임마다 무작위로 정해지고, 제안서에서 뒤로 가도 같은 세계가 유지됩니다. 남기고 싶으면 일반 게임처럼 세이브 포인트에 저장합니다.
 - 아이언맨은 감독 만들기 화면에서 고릅니다. 저장 창의 '새 게임'도 이 흐름으로 옵니다.
 - 전신 픽셀 캐릭터(`figure.gd`, 약 4.7등신)는 초상화 부위 그림의 머리 + 임시로 그린 몸입니다.
 
-스크린샷: `godot --path . -- --intro=title|manager|offers|appoint|squad|goal --seed=3 --background=ob --points=network:3,coaching:2 --offer=0 --line=2 --shot=out.png`
+스크린샷: `godot --path . -- --intro=title|manager|offers|appoint|squad|goal --seed=3 (문서용 고정 세계) --background=ob --points=network:3,coaching:2 --offer=0 --line=2 --shot=out.png`
 
 ## Godot ↔ 파이썬 엔진 연결 방식
 
