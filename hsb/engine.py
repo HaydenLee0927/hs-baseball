@@ -31,6 +31,7 @@ from .hooks import Event, Hooks
 from .player import Player
 from .stats import add_game
 from .team import Team
+from .policies import AutoCoach
 from .staff import PitchingPlan, auto_plan
 from .training import Assignment, end_of_week, game_experience, grow_body, train_week
 from .world import GraduateRecord, World, create_world
@@ -68,7 +69,8 @@ class Engine:
         self.hooks = hooks or Hooks()
         self.rng = random.Random(world.seed if seed is None else seed)
         self.user_plan: dict[str, Assignment] = {}     # player id -> assignment
-        self.user_default: Assignment | None = None    # None = AI coach plans the week
+        self.user_default: Assignment | None = None    # None = auto training plans the week
+        self.auto_players: set[str] = set()            # always auto, even with a team plan
         self.user_approach = "normal"
         self.scouting_hours = 0.0                      # of COACH_HOURS_PER_WEEK
         self.results: list[GameResult] = []            # this school year's games
@@ -85,13 +87,28 @@ class Engine:
         if player_id not in {p.id for p in self.world.user_team.roster}:
             raise KeyError(f"{player_id} is not on the user's team")
         self.user_plan[player_id] = a
+        self.auto_players.discard(player_id)
+
+    def set_auto(self, player_id: str, on: bool = True) -> None:
+        """Turn auto training (the head coach's philosophy) on or off for one player.
+        Off: he follows his own assignment, or the team plan, again."""
+        if on:
+            self.user_plan.pop(player_id, None)
+            self.auto_players.add(player_id)
+        else:
+            self.auto_players.discard(player_id)
+
+    def set_coach_philosophy(self, philosophy: str) -> None:
+        """The head coach's training philosophy for auto training:
+        "velocity" (구속파), "control" (제구파), "fundamentals" (기본기파), "strength" (근력파)."""
+        self.world.user_team.policy = AutoCoach(philosophy)
 
     def set_team_plan(self, focus: str, intensity: str = "normal") -> None:
         """Default assignment for every user player without his own plan."""
         self.user_default = Assignment(focus, intensity)
 
     def clear_plans(self) -> None:
-        """Hand the user's team back to the AI coach."""
+        """Hand the whole user team back to auto training."""
         self.user_plan.clear()
         self.user_default = None
 
@@ -129,7 +146,7 @@ class Engine:
         return f
 
     def _assignment(self, team: Team, p: Player) -> Assignment:
-        if team.is_user:
+        if team.is_user and p.id not in self.auto_players:
             if p.id in self.user_plan:
                 return self.user_plan[p.id]
             if self.user_default is not None:

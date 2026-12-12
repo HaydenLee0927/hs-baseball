@@ -29,7 +29,7 @@ from .constitution import spin_label
 from .engine import Engine
 from .game import ERROR_COEF, steal_attempt_chance, steal_success_chance, tired_factor
 from .player import Player, generate_player
-from .policies import AdaptiveCoach, FixedRotation, TrainingPolicy
+from .policies import PHILOSOPHIES, AdaptiveCoach, AutoCoach, FixedRotation, TrainingPolicy
 from .team import POSITION_DEFENSE_WEIGHT
 from .stats import league_totals
 from .training import end_of_week, grow_body, train_week
@@ -147,13 +147,24 @@ def _evaluate_one(args: tuple) -> tuple[str, dict[str, float], bool]:
     base = generate_player(rng, position=pos, quality=0.5)
     strategies = HITTER_STRATEGIES if hitters else PITCHER_STRATEGIES
     opp = opponents(hitters)
-    scores: dict[str, float] = {}
-    for name, plan in {**strategies, "fitted coach": None}.items():
-        p = copy.deepcopy(base)
-        policy = AdaptiveCoach() if plan is None else FixedRotation(plan)
-        raise_three_years(p, policy, random.Random(seed + 1))   # same luck for every strategy
+    def score(p: Player) -> float:
         s = hitter_score(p, opp, seed + 2, n_pa) if hitters else pitcher_score(p, opp, seed + 2, n_pa)
-        scores[name] = -s if hitters else s                       # lower is better for both now
+        return -s if hitters else s                                # lower is better for both now
+
+    policies: dict[str, TrainingPolicy] = {name: FixedRotation(plan) for name, plan in strategies.items()}
+    policies["fitted coach"] = AdaptiveCoach()
+    for phil in PHILOSOPHIES:
+        policies[f"auto:{phil}"] = AutoCoach(phil)                 # nothing scouted
+    scores: dict[str, float] = {"untrained": score(base)}
+    for name, policy in policies.items():
+        p = copy.deepcopy(base)
+        raise_three_years(p, policy, random.Random(seed + 1))   # same luck for every strategy
+        scores[name] = score(p)
+    for phil in PHILOSOPHIES:                                      # everything scouted
+        p = copy.deepcopy(base)
+        p.known_traits = set(vars(p.con))
+        raise_three_years(p, AutoCoach(phil), random.Random(seed + 1))
+        scores[f"auto:{phil}+scouted"] = score(p)
     return player_type(base), scores, hitters
 
 
@@ -206,6 +217,22 @@ def cmd_formula(args: argparse.Namespace) -> None:
     print(f"  fitted coach beat the safest fixed plan ('{formula}') for "
           f"{coach_vs[formula] / args.n:.0%}")
     cost = st.mean(regret[formula])
+
+    # Auto training: share of the best manual plan's improvement it reaches.
+    # Target from the design report: about 75-85%, never a free best answer.
+    print("\nAuto training: growth as a share of each player's best fixed plan "
+          "(median; design target 75-85%):")
+    autos = [k for k in results[0][1] if k.startswith("auto:") or k == "fitted coach"]
+    for k in autos:
+        shares, wins = [], 0
+        for _, scores, _ in results:
+            best_fixed = min(scores[f] for f in fixed)
+            gain_best = scores["untrained"] - best_fixed
+            if gain_best > 0:
+                shares.append((scores["untrained"] - scores[k]) / gain_best)
+            wins += scores[k] < best_fixed
+        print(f"  {k:<26} {st.median(shares):5.0%}   beat the best fixed plan for {wins / args.n:.0%}")
+
     print("\nVerdict:", end=" ")
     # 5 wOBA points is about 2.6 runs per 600 PA.
     if top_share > 0.5 or cost < (2.6 if args.hitters else 5):

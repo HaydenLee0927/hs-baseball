@@ -87,6 +87,29 @@ the bench weekend-league innings pays off.
 Not built yet: stopping the sim at key moments (bases loaded, top of the order)
 for the manager's call. The head coach follows the guidelines every time for now.
 
+## Auto training (자동 육성)
+
+Players of the user's school with no assignment of their own are trained by
+`policies.AutoCoach`, which follows the head coach's philosophy:
+`set_coach_philosophy("velocity" | "control" | "fundamentals" | "strength")`
+(구속파, 제구파, 기본기파, 근력파). It sees only the traits in `Player.known_traits`
+(scouting fills these; anything unknown counts as average), never trains hard,
+and notices fatigue two weeks late. `set_auto(player_id, on)` turns it on or off
+per player, and `set_assignment` makes a player manual again.
+
+`batch formula` measures it as the share of each player's best fixed-plan growth
+it reaches (median, 300 players; design target 75-85%):
+
+| | velocity | control | fundamentals | strength |
+| --- | --- | --- | --- | --- |
+| pitchers, nothing scouted | 50% | 45% | 66% | 61% |
+| pitchers, all scouted | 60% | 80% | 82% | 66% |
+| hitters, nothing scouted | 79% | 78% | 81% | 84% |
+| hitters, all scouted | 89% | 95% | 92% | 92% |
+
+Pitchers fall below the target until scouted, and fully scouted hitters land
+above it, so these need a tuning pass once the design picks what to tune.
+
 ## The weekly loop
 
 `Engine.advance_week()` does, in order:

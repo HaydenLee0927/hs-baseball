@@ -14,7 +14,7 @@ from .calendar import WEEKS_PER_YEAR
 from .competitions import Standings
 from .constitution import Constitution
 from .player import Player, generate_player, new_id
-from .policies import AdaptiveCoach, TrainingPolicy
+from .policies import AdaptiveCoach, AutoCoach, TrainingPolicy
 from .team import Team
 from .training import end_of_week, grow_body, train_week
 
@@ -144,6 +144,7 @@ def create_world(seed: int = 1, start_year: int = 2027, schools_per_region: int 
             t = make_team(rng, tid, name, region, rep)
             t.is_user = is_user
             if is_user:
+                t.policy = AutoCoach()          # auto training; the manager overrides per player
                 user_id = tid
             teams.append(t)
     return World(seed=seed, start_year=start_year, year=start_year, week=0,

@@ -269,3 +269,35 @@ def test_arm_slots_split_and_side_arms_have_bigger_platoon():
         p.arm_slot = slot
         return outcome_weights(p, same, PAContext())["K"] - outcome_weights(p, other, PAContext())["K"]
     assert gap("side") > gap("over")
+
+
+def test_auto_coach_only_uses_scouted_traits_and_never_overworks():
+    from hsb.policies import AVERAGE_TRAITS, AutoCoach
+    coach = AutoCoach("velocity")
+    p = generate_player(random.Random(11), position="P")
+    p.con.command_talent = 0.95
+    assert coach.believed(p).con.command_talent == AVERAGE_TRAITS["command_talent"]
+    p.known_traits.add("command_talent")
+    assert coach.believed(p).con.command_talent == 0.95
+    p.fatigue = 90.0
+    assert coach.choose(p, 0).focus == "rest"            # safety: no overuse
+    q = generate_player(random.Random(12), position="P")
+    q.fatigue = 0.0
+    coach.choose(q, 0)
+    q.fatigue = 70.0
+    assert coach.choose(q, 1).focus != "rest"            # notices fatigue a couple of weeks late
+    assert all(coach.choose(q, w).intensity != "hard" for w in range(2, 6))
+
+
+def test_auto_training_toggle_per_player():
+    eng = Engine.new(seed=3)
+    team = eng.world.user_team
+    p = team.roster[0]
+    eng.set_team_plan("rest")
+    assert eng._assignment(team, p).focus == "rest"
+    eng.set_auto(p.id)
+    assert eng._assignment(team, p) == team.policy.choose(p, eng.world.week)
+    eng.set_assignment(p.id, Assignment("speed"))
+    assert eng._assignment(team, p).focus == "speed"
+    eng.set_coach_philosophy("strength")
+    assert team.policy.philosophy == "strength"

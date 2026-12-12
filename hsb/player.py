@@ -84,6 +84,7 @@ class Player:
     family_id: str = ""         # shared by siblings and father/son (alumni return)
     legend_id: str | None = None
     arm_slot: str = "three_quarter"   # one of ARM_SLOTS
+    known_traits: set[str] = field(default_factory=set)  # constitution fields scouting has revealed
     origin: str = "random"      # random / legend / sibling / son / transfer
     school_id: str = ""
     joined_week: int = 0        # absolute week index when he joined this school
