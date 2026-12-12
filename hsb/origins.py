@@ -1,39 +1,58 @@
-"""Start options for a new game: "school origin cards" (학교 기원 카드).
+"""How a new game starts: make the manager, then pick one of the job offers.
 
-Each card decides what kind of school the manager takes over, the scenes of
-the intro (appointment, first meeting with the squad) and a short first goal.
-Everything a card says is plain data in ORIGINS, so trying a different start
-system (job offers, manager backgrounds, ...) means replacing this file and
-`new_engine`, not the client: the client only draws what `cards()` and
-`intro()` return.
+    1. Manager: a name, a background (+1 to one stat) and points spread over
+       three stats. Each stat does something in the engine:
+           coaching  지도력        the user team's training efficiency
+           scouting  스카우트 안목  starting scouting eye (narrower ranges)
+           network   인맥          starting scouting network, and better offers
+    2. Offers (부임 제안서): real schools of this world ask the manager to take
+       over. Each comes with its situation (fallen powerhouse, new team, rural
+       underdog, ...): the situation shapes the roster, the appointment scene,
+       the squad's first words and a short first goal.
 
-Fixed per seed whatever the card: legend placement (scouting has its own
-world-seeded RNG). The card's roster changes use their own RNG too.
+Everything shown is plain data in STATS / BACKGROUNDS / SITUATIONS; the client
+only draws what `manager_options()`, `offers()` and `intro()` return.
+
+Fixed per seed whatever the choices: legend placement (scouting has its own
+world-seeded RNG) and the other schools. Roster changes use their own RNG.
 """
 from __future__ import annotations
 
 import random
 import zlib
 
-from .calendar import CALENDAR
+from .calendar import CALENDAR, WEEKS_PER_YEAR
 from .constitution import roll_constitution
 from .engine import Engine
 from .player import generate_player
-from .world import GRADE_PLAN, REGIONS, create_world
+from .policies import AdaptiveCoach, AutoCoach
+from .world import GRADE_PLAN, SCHOOL_NAMES, World, create_world, develop
 
 # Last week of the first-half weekend league: deadline of every first goal.
 FIRST_HALF_END = max(s.week for s in CALENDAR if s.event == "league1")
 
-ORIGINS = {
+STATS = {
+    "coaching": {"name": "지도력", "desc": "훈련 효율이 오른다"},
+    "scouting": {"name": "스카우트 안목", "desc": "유망주 능력 범위가 처음부터 좁게 보인다"},
+    "network": {"name": "인맥", "desc": "소문을 빨리 듣고, 더 좋은 학교에서 제안이 온다"},
+}
+STAT_MIN, STAT_MAX, FREE_POINTS = 1, 5, 5
+
+BACKGROUNDS = {
+    "pro": {"name": "전직 프로 선수", "line": "프로에서 7년. 몸으로 배운 야구를 가르친다.", "bonus": "coaching"},
+    "scout": {"name": "스카우트 출신", "line": "전국 중학교 운동장은 거의 다 가 봤다.", "bonus": "scouting"},
+    "ob": {"name": "모교 코치 출신", "line": "휴대폰에 야구부 선후배 연락처가 가득하다.", "bonus": "network"},
+}
+
+SITUATIONS = {
     "fallen": {
         "name": "몰락한 명문",
         "tagline": "우승기는 진열장에, 선수는 떠났다",
-        "school": "청솔고",
-        "region": REGIONS[2],
+        "rep_rank": 0.45,           # which school of the world writes (0 strongest, 1 weakest)
         "roster_quality": 0.3,      # who is left
         "reputation": 0.6,          # what the name still pulls in at recruiting
-        "facts": ["명성 높음: 좋은 신입생이 관심을 보인다", "3학년이 적고 선수층이 얇다",
-                  "옛 영광을 기억하는 3학년 주장 한 명"],
+        "grade_sizes": {1: 8, 2: 7, 3: 5},
+        "facts": ["명성 높음: 좋은 신입생이 관심을 보인다", "3학년이 적고 선수층이 얇다"],
         "goal": {"kind": "rank", "league": "league1", "target": 4,
                  "text": "전반기 주말리그 4위 안에 들어 청운기 출전권 따기"},
         "appointment": [
@@ -47,12 +66,11 @@ ORIGINS = {
     "new": {
         "name": "신생팀",
         "tagline": "창단 2년째, 아직 아무도 이겨 본 적 없다",
-        "school": "새빛고",
-        "region": REGIONS[0],
+        "rep_rank": 1.0,
         "roster_quality": 0.22,
         "reputation": 0.1,
-        "no_seniors": True,         # founded last year: 1st and 2nd graders only
-        "facts": ["3학년이 없다: 1·2학년만", "명성 거의 없음", "모두가 같이 크는 팀"],
+        "grade_sizes": {1: 10, 2: 10},   # founded last year: no 3rd graders
+        "facts": ["3학년이 없다: 1·2학년만", "명성 거의 없음"],
         "goal": {"kind": "wins", "target": 1, "text": "창단 첫 공식전 승리 (전반기 주말리그 안에)"},
         "appointment": [
             ["교장", "야구부를 만든 지 이제 1년입니다. 3학년은 아직 없어요."],
@@ -64,12 +82,11 @@ ORIGINS = {
     "rural": {
         "name": "시골 약체",
         "tagline": "부원 스무 명, 그리고 아무도 모르는 1학년",
-        "school": "들녘고",
-        "region": REGIONS[3],
+        "rep_rank": 0.95,
         "roster_quality": 0.12,
         "reputation": 0.12,
         "gem": True,                # one first-year pitcher with real talent
-        "facts": ["부원이 적다", "명성 낮음", "숨은 재능이 있는 1학년 투수 한 명"],
+        "facts": ["부원이 적고 명성 낮음", "숨은 재능이 있는 1학년 투수 한 명"],
         "goal": {"kind": "wins", "target": 2, "text": "전반기 주말리그 2승"},
         "appointment": [
             ["교장", "버스가 하루에 네 번 들어오는 동네입니다. 먼 길 오셨어요."],
@@ -78,48 +95,146 @@ ORIGINS = {
         ],
         "captain_line": "주장 {captain}입니다. 감독님, 1학년 {rookie} 공을 꼭 한번 봐 주세요.",
     },
+    "steady": {
+        "name": "중위권 학교",
+        "tagline": "늘 중간. 한 끗이 모자랐다",
+        "rep_rank": 0.5,
+        "facts": ["선수단은 그대로", "학교도 학부모도 '이번엔 다르길' 바란다"],
+        "goal": {"kind": "wins", "target": 4, "text": "전반기 주말리그 4승"},
+        "appointment": [
+            ["교장", "우리 학교는 늘 중간이었습니다. 못하지도, 잘하지도 않고요."],
+            ["교장", "전임 감독님은 '이 정도면 됐다'고 하셨죠. 저는 생각이 좀 다릅니다."],
+            ["", "평범한 운동장. 평범하지 않은 한 해를 만들 수 있을까."],
+        ],
+        "captain_line": "주장 {captain}입니다. 올해는 한 단계 더 올라가 보고 싶습니다.",
+    },
+    "powerhouse": {
+        "name": "지역 강호",
+        "tagline": "이기는 게 당연한 학교",
+        "rep_rank": 0.05,
+        "facts": ["강한 선수단, 높은 명성", "기대만큼 압박도 크다"],
+        "goal": {"kind": "rank", "league": "league1", "target": 1, "text": "전반기 주말리그 1위"},
+        "appointment": [
+            ["교장", "이 학교에서 2위는 칭찬받는 성적이 아닙니다."],
+            ["교장", "선수는 충분합니다. 감독님은 이기기만 하시면 돼요."],
+            ["", "전광판에 학교 이름이 걸린 야구장. 실패할 핑계는 없다."],
+        ],
+        "captain_line": "주장 {captain}입니다. 저희는 우승하러 왔습니다.",
+    },
 }
 
-DEFAULT_ORIGIN = "fallen"
+
+# ---------------------------------------------------------------- manager
+def manager_options() -> dict:
+    """What the make-the-manager screen shows."""
+    return {"stats": STATS, "backgrounds": BACKGROUNDS,
+            "min": STAT_MIN, "max": STAT_MAX, "points": FREE_POINTS}
 
 
-def cards() -> list[dict]:
-    """What the new-game screen shows, one card per origin."""
-    return [{"id": k, "name": o["name"], "tagline": o["tagline"], "school": o["school"],
-             "region": o["region"], "facts": o["facts"], "goal": o["goal"]["text"]}
-            for k, o in ORIGINS.items()]
+def make_manager(name: str, background: str, points: dict[str, int]) -> dict:
+    """Check the player's choices. points: extra levels bought per stat."""
+    if background not in BACKGROUNDS:
+        raise ValueError(f"unknown background {background!r}")
+    if any(k not in STATS or int(v) < 0 for k, v in points.items()):
+        raise ValueError(f"bad stat points {points!r}")
+    if sum(int(v) for v in points.values()) > FREE_POINTS:
+        raise ValueError(f"at most {FREE_POINTS} points")
+    bonus = BACKGROUNDS[background]["bonus"]
+    stats = {k: min(STAT_MAX, STAT_MIN + int(points.get(k, 0)) + (k == bonus)) for k in STATS}
+    return {"name": (name or "").strip(), "background": background, "stats": stats}
 
 
-def new_engine(seed: int, origin: str | None = None, school_name: str | None = None) -> Engine:
-    origin = origin or DEFAULT_ORIGIN
-    o = ORIGINS[origin]
-    world = create_world(seed=seed, user_region=o["region"], user_reputation=o["roster_quality"],
-                         user_school_name=(school_name or "").strip() or o["school"])
-    world.origin = origin
-    team = world.user_team
-    team.reputation = o["reputation"]
-    rng = random.Random(f"origin:{seed}:{origin}")
-    if o.get("no_seniors"):
-        juniors = [p for p in team.roster if p.grade == 2]
-        team.roster = [p for p in team.roster if p.grade < 3]
-        # a second year's worth of first-years so a lineup and staff exist
-        for pos in GRADE_PLAN[:len(juniors)]:
-            p = generate_player(rng, grade=1, position=pos, quality=o["roster_quality"])
-            p.school_id = team.id
-            team.roster.append(p)
-    if o.get("gem"):
+# ---------------------------------------------------------------- offers
+def _offer_plan(manager: dict, rng: random.Random) -> list[str]:
+    """Which situations write to this manager. A better network reaches better schools."""
+    low = rng.sample(["new", "rural"], 2)
+    net = manager["stats"]["network"]
+    third = "powerhouse" if net >= 5 else "steady" if net >= 3 else low[1]
+    return ["fallen", low[0], third]
+
+
+def _build(seed: int, manager: dict) -> tuple[World, list[tuple[str, str]]]:
+    """The world and its offers as (situation, team id). Same inputs, same result."""
+    world = create_world(seed=seed)
+    rng = random.Random(f"offers:{seed}")
+    ai = sorted((t for t in world.teams if not t.is_user), key=lambda t: -t.reputation)
+    out, used = [], set()
+    for sit in _offer_plan(manager, rng):
+        i = round(SITUATIONS[sit]["rep_rank"] * (len(ai) - 1))
+        pick = next(t for t in ai[i:] + ai[:i][::-1] if t.id not in used)
+        used.add(pick.id)
+        out.append((sit, pick.id))
+    for sit, tid in out:   # each offered school already looks like its situation
+        _reshape(world.team(tid), SITUATIONS[sit], random.Random(f"origin:{seed}:{sit}"))
+    return world, out
+
+
+def offers(seed: int, manager: dict) -> list[dict]:
+    """The job offers the new-game screen shows (real schools of the seed's world)."""
+    world, plan = _build(seed, manager)
+    result = []
+    for i, (sit, tid) in enumerate(plan):
+        s, t = SITUATIONS[sit], world.team(tid)
+        region = sorted(world.region_teams(t.region), key=lambda x: -x.strength())
+        result.append({"id": i, "situation": sit, "name": s["name"], "tagline": s["tagline"],
+                       "school": t.name, "region": t.region, "facts": s["facts"],
+                       "goal": s["goal"]["text"],
+                       "players": len(t.roster),
+                       "by_grade": [sum(p.grade == g for p in t.roster) for g in (1, 2, 3)],
+                       "strength_rank": region.index(t) + 1, "region_size": len(region),
+                       "reputation": round(t.reputation, 2)})
+    return result
+
+
+def new_engine(seed: int, manager: dict, offer: int, school_name: str | None = None) -> Engine:
+    """Accept one offer: the manager takes over that school."""
+    world, plan = _build(seed, manager)
+    sit, tid = plan[offer]
+    # The placeholder user school of create_world becomes an ordinary rival.
+    old = world.user_team
+    taken = {t.name for t in world.teams}
+    old.name = next((f"{n}고" for n in SCHOOL_NAMES if f"{n}고" not in taken), "한마음고")
+    old.is_user, old.policy = False, AdaptiveCoach()
+    team = world.team(tid)
+    team.is_user, team.policy = True, AutoCoach()
+    world.user_team_id = tid
+    if school_name and school_name.strip():
+        team.name = school_name.strip()
+    world.origin, world.manager = sit, manager
+    world.coach_bonus = 0.9 + 0.05 * manager["stats"]["coaching"]      # 0.95 ... 1.15
+    engine = Engine(world)
+    sc = engine.hooks.scouting
+    sc.skill = 0.1 + 0.08 * manager["stats"]["scouting"]               # 0.18 ... 0.5 (was 0.2)
+    sc.network = 0.5 * manager["stats"]["network"]                     # 0.5 ... 2.5 (was 1.0)
+    return engine
+
+
+def _reshape(team, s: dict, rng: random.Random) -> None:
+    """Make the roster match the situation (situations without roster keys keep it)."""
+    if "roster_quality" in s:
+        q = s["roster_quality"]
+        sizes = s.get("grade_sizes") or {g: 7 + round(3 * q) for g in (1, 2, 3)}
+        team.roster = []
+        for g, n in sizes.items():
+            for pos in GRADE_PLAN[:n]:
+                p = generate_player(rng, grade=1, position=pos, quality=q)
+                develop(p, WEEKS_PER_YEAR * (g - 1), AdaptiveCoach(), rng)
+                p.grade, p.school_id = g, team.id
+                team.roster.append(p)
+    if "reputation" in s:
+        team.reputation = s["reputation"]
+    if s.get("gem"):
         first = [p for p in team.roster if p.grade == 1 and p.is_pitcher]
-        gem = generate_player(rng, grade=1, position="P", quality=0.95,
-                              con=roll_constitution(rng, 0.97))
+        gem = generate_player(rng, grade=1, position="P", quality=0.95, con=roll_constitution(rng, 0.97))
         gem.school_id = team.id
         team.roster[team.roster.index(first[0])] = gem
-    return Engine(world)
 
 
+# ---------------------------------------------------------------- intro + goal
 def _pick(team) -> dict:
     """The three players the intro introduces by name."""
     roster = team.roster
-    top = max(g for g in (p.grade for p in roster))
+    top = max(p.grade for p in roster)
     captain = max((p for p in roster if p.grade == top and not p.is_pitcher),
                   key=lambda p: p.overall(), default=roster[0])
     ace = max((p for p in roster if p.is_pitcher), key=lambda p: p.overall())
@@ -138,9 +253,9 @@ def staff_look(role: str) -> dict:
 def goal_status(engine: Engine) -> dict | None:
     """The first goal and how it stands: open, done or missed."""
     origin = getattr(engine.world, "origin", None)
-    if origin not in ORIGINS:
+    if origin not in SITUATIONS:
         return None
-    g, w = ORIGINS[origin]["goal"], engine.world
+    g, w = SITUATIONS[origin]["goal"], engine.world
     if w.year != w.start_year:      # only the first school year has a first goal
         return None
     uid = w.user_team_id
@@ -167,19 +282,21 @@ def goal_status(engine: Engine) -> dict | None:
 
 def intro(engine: Engine) -> dict:
     """Scenes of the new-game intro, names filled in from the real roster."""
-    origin = getattr(engine.world, "origin", None) or DEFAULT_ORIGIN
-    o = ORIGINS[origin]
-    team = engine.world.user_team
+    w = engine.world
+    origin = w.origin if w.origin in SITUATIONS else "steady"
+    s = SITUATIONS[origin]
+    team = w.user_team
     who = _pick(team)
     names = {k: p.name for k, p in who.items()} | {"school": team.name}
     squad = [
-        {"id": who["captain"].id, "role": "주장", "line": o["captain_line"].format(**names)},
+        {"id": who["captain"].id, "role": "주장", "line": s["captain_line"].format(**names)},
         {"id": who["ace"].id, "role": "에이스",
          "line": f"{who['ace'].name}, {who['ace'].grade}학년 투수입니다. 마운드는 맡겨 주세요."},
         {"id": who["rookie"].id, "role": "1학년",
          "line": f"{who['rookie'].name}입니다! 아직 아무것도 모르지만, 열심히 하겠습니다."},
     ]
-    return {"origin": origin, "name": o["name"], "school": team.name, "region": team.region,
-            "appointment": [{"speaker": s, "text": t.format(**names)} for s, t in o["appointment"]],
+    return {"origin": origin, "name": s["name"], "school": team.name, "region": team.region,
+            "manager": w.manager,
+            "appointment": [{"speaker": sp, "text": t.format(**names)} for sp, t in s["appointment"]],
             "principal_look": staff_look(f"principal:{origin}"),
             "squad": squad, "goal": goal_status(engine)}

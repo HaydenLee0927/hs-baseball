@@ -144,4 +144,4 @@ func _load(slot: String) -> void:
 
 func _new_game() -> void:
 	hide()
-	m.intro.show_choose()
+	m.intro.show_manager()

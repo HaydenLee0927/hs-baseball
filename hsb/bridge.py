@@ -14,8 +14,11 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "save", "slot": "1"}
     {"cmd": "load", "slot": "1"}
     {"cmd": "new", "ironman": false, "seed": null}
-    {"cmd": "new", "origin": "fallen", "school_name": "청솔고", ...}  -> start from a school origin card
-    {"cmd": "origins"}         -> the origin cards for the new-game screen (origins.cards)
+    {"cmd": "manager_options"} -> stats and backgrounds for making the manager (origins)
+    {"cmd": "offers", "seed": null, "manager": {"name": "", "background": "pro", "points": {...}}}
+                               -> the job offers from this world's schools, and the seed used
+    {"cmd": "new", "seed": 5, "manager": {...}, "offer": 0, "school_name": "", "ironman": false}
+                               -> take over that school (without manager/offer: a plain world)
     {"cmd": "intro"}           -> appointment scene, first squad, first goal (origins.intro)
     {"cmd": "quit"}
 
@@ -167,6 +170,15 @@ def scout(engine: Engine) -> dict:
     return v
 
 
+def new_seed() -> int:
+    return random.SystemRandom().randrange(1, 2**31)
+
+
+def manager_from(msg: dict) -> dict:
+    m = msg.get("manager") or {}
+    return origins.make_manager(m.get("name", ""), m.get("background", ""), m.get("points", {}))
+
+
 class Session:
     """The engine being played plus how it is saved."""
 
@@ -174,14 +186,14 @@ class Session:
         self.saves_dir = saves_dir
         self.new_game(seed, ironman)
 
-    def new_game(self, seed: int | None, ironman: bool, origin: str | None = None,
-                 school_name: str | None = None) -> None:
+    def new_game(self, seed: int | None, ironman: bool, manager: dict | None = None,
+                 offer: int | None = None, school_name: str | None = None) -> None:
         if seed is None:
-            seed = random.SystemRandom().randrange(1, 2**31)
-        if origin is None:
+            seed = new_seed()
+        if manager is None or offer is None:
             self.engine = Engine.new(seed=seed)
         else:
-            self.engine = origins.new_engine(seed, origin, school_name)
+            self.engine = origins.new_engine(seed, manager, offer, school_name)
         self.ironman = ironman
 
     def autosave(self) -> None:
@@ -220,8 +232,12 @@ def handle(session: Session, msg: dict) -> dict:
     if cmd == "scout_config":
         engine.hooks.scouting.set_config(**{k: v for k, v in msg.items() if k != "cmd"})
         return scout(engine)
-    if cmd == "origins":
-        return {"cards": origins.cards()}
+    if cmd == "manager_options":
+        return origins.manager_options()
+    if cmd == "offers":
+        seed = msg.get("seed") or new_seed()
+        manager = manager_from(msg)
+        return {"seed": seed, "manager": manager, "offers": origins.offers(seed, manager)}
     if cmd == "intro":
         return origins.intro(engine)
     if cmd == "saves":
@@ -232,8 +248,9 @@ def handle(session: Session, msg: dict) -> dict:
         session.load(str(msg["slot"]))
         return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "new":
+        manager = manager_from(msg) if "manager" in msg else None
         session.new_game(msg.get("seed"), bool(msg.get("ironman", False)),
-                         msg.get("origin"), msg.get("school_name"))
+                         manager, msg.get("offer"), msg.get("school_name"))
         session.autosave()
         return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "assign":

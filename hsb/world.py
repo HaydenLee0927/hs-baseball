@@ -68,7 +68,9 @@ class World:
     draft_results: dict[str, tuple[int, int]] = field(default_factory=dict)  # player id -> (round, pick)
     season_stats: dict[str, dict[str, float]] = field(default_factory=dict)  # player id -> totals
     history: list[dict[str, Any]] = field(default_factory=list)              # tournament results by year
-    origin: str | None = None                  # start card (origins.ORIGINS), None = plain world
+    origin: str | None = None                  # school's situation (origins.SITUATIONS), None = plain world
+    manager: dict[str, Any] | None = None      # name, background, stats (origins.make_manager)
+    coach_bonus: float = 1.0                   # user team's training efficiency from the manager
 
     @property
     def abs_week(self) -> int:
