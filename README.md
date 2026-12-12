@@ -94,7 +94,7 @@ Players of the user's school with no assignment of their own are trained by
 `set_coach_philosophy("velocity" | "control" | "fundamentals" | "strength")`
 (구속파, 제구파, 기본기파, 근력파). It sees only the traits in `Player.known_traits`
 (scouting fills these; anything unknown counts as average), never trains hard,
-and notices fatigue two weeks late. `set_auto(player_id, on)` turns it on or off
+notices fatigue two weeks late, and re-plans a hitter's focus only every 4 weeks. `set_auto(player_id, on)` turns it on or off
 per player, and `set_assignment` makes a player manual again.
 
 `set_observation(player_id, hours)` spends weekly coach hours watching one of
@@ -111,10 +111,10 @@ The philosophy is blended with a balanced plan (`policies.PHILOSOPHY_SHARE`:
 | 300 players | nothing scouted, matched / mismatched | fully scouted, matched / mismatched |
 | --- | --- | --- |
 | pitchers | 63% / 48% | 80% / 65% |
-| hitters | 73% / 47% | 94% / 84% |
+| hitters | 75% / 49% | 94% / 85% |
 | design target | 60-75% (hitters 75-80%) / ~50% | ~85% / 65-70% |
 
-Fully scouted hitters still come in high (94% / 84%). Once a hitter's caps are
+Fully scouted hitters still come in high (94% / 85%), even with the 4-week plan. Once a hitter's caps are
 known, auto training's "work on what has the most room" rule is already close
 to the best plan. Hitter traits now move caps more: `eye_talent`, `speed_talent`,
 and `pull_tendency` (spray hitters can raise contact further, pull hitters power).

@@ -122,6 +122,7 @@ class AutoCoach:
     """
 
     LAG_WEEKS = 2
+    HITTER_PLAN_WEEKS = 4  # a hitter's drill is re-planned once a month, not weekly
     REST_ABOVE = 60.0
     SAFETY_REST = 85.0     # never pushes an exhausted player (no overuse)
 
@@ -130,6 +131,7 @@ class AutoCoach:
             raise ValueError(f"unknown philosophy {philosophy!r}")
         self.philosophy = philosophy
         self._fatigue_seen: dict[str, list[tuple[int, float]]] = {}   # id -> (week, fatigue)
+        self._hitter_plan: dict[str, tuple[str, int, int]] = {}      # id -> (focus, weeks used, last week)
 
     def believed(self, p: Player) -> Player:
         """A copy of the player with unscouted traits replaced by averages."""
@@ -151,6 +153,13 @@ class AutoCoach:
         lagged = seen[0][1]                    # what he noticed a couple of weeks ago
         if lagged >= self.REST_ABOVE or p.fatigue >= self.SAFETY_REST:
             return Assignment("rest")
+        if not p.is_pitcher and p.id in self._hitter_plan:
+            focus, used, last = self._hitter_plan[p.id]
+            if last != week_of_year:
+                used += 1
+            if used < self.HITTER_PLAN_WEEKS:
+                self._hitter_plan[p.id] = (focus, used, week_of_year)
+                return Assignment(focus)
         b = self.believed(p)
         weights = PHILOSOPHIES[self.philosophy]["pitcher" if p.is_pitcher else "hitter"]
         share = PHILOSOPHY_SHARE["pitcher" if p.is_pitcher else "hitter"]
@@ -167,6 +176,8 @@ class AutoCoach:
             else:
                 room[drill] = b.cap(drill) - getattr(b, drill)
         focus = max(room, key=lambda k: room[k] * weights[k])
+        if not p.is_pitcher:
+            self._hitter_plan[p.id] = (focus, 0, week_of_year)
         pitch = None
         if focus == "pitch":
             # Without a scouted arm action he just polishes what the kid already throws.
