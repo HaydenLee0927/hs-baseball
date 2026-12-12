@@ -13,9 +13,11 @@ design report ("레전드 수와 흐름"). Values (가치관) decide which offer
 from __future__ import annotations
 
 import json
+import random
 from pathlib import Path
 
 from .hooks import LegendSeed
+from .player import ARM_SLOT_WEIGHTS, ARM_SLOTS, SURNAMES
 
 DATA_PATH = Path(__file__).with_name("data") / "legends.json"
 
@@ -31,6 +33,61 @@ def load_seeds(path: str | Path = DATA_PATH) -> list[LegendSeed]:
 
 
 LEGEND_SEEDS = load_seeds()
+
+# Last class offset the hand-written list fills; later classes are generated.
+LAST_WRITTEN_OFFSET = max(s.first_year_offset for s in LEGEND_SEEDS)
+PER_CLASS = 3
+
+# Given names for generated legends: rarer than player.GIVEN, so a legend
+# still sounds like one. Hand-written legends' full names are never reused.
+LEGEND_GIVEN = ["가빈", "강율", "겨레", "늘봄", "다솔", "단비", "담헌", "도운", "라온", "류하",
+                "무진", "미르", "범준", "벼리", "비오", "빛찬", "산들", "새한", "서율", "선율",
+                "솔찬", "시안", "아론", "여름", "예찬", "온새", "율", "은결", "이든", "재희",
+                "주안", "지율", "찬솔", "태하", "푸름", "하성", "한빛", "해찬", "현무", "휘"]
+REGIONS = ("경인권", "영남권", "호남·제주권", "충청·강원권")
+VALUES = ("playing_time", "prestige", "hometown", "coach_trust", "academics")
+ELITE_POSITIONS = ("P", "P", "P", "SS", "C", "CF", "3B")
+POSITION_WEIGHTS = {"P": 29, "SS": 9, "C": 8, "CF": 7, "1B": 5, "2B": 5, "3B": 5, "RF": 4, "LF": 3}
+_WRITTEN_NAMES = {s.name for s in LEGEND_SEEDS}
+
+
+def generated_seeds(offset: int) -> list[LegendSeed]:
+    """Legends for a class past the hand-written list: one elite, then two
+    more. They depend on the class offset only, not on the save, so like the
+    hand-written ones they are the same superstars in every save."""
+    rng = random.Random(f"legend-gen:{offset}")
+    out: list[LegendSeed] = []
+    for k in range(PER_CLASS):
+        elite = k == 0
+        while True:
+            name = rng.choice(SURNAMES) + rng.choice(LEGEND_GIVEN)
+            if name not in _WRITTEN_NAMES and name not in {s.name for s in out}:
+                break
+        pos = (rng.choice(ELITE_POSITIONS) if elite
+               else rng.choices(list(POSITION_WEIGHTS), weights=list(POSITION_WEIGHTS.values()))[0])
+        throws = "L" if rng.random() < (0.3 if pos == "P" else 0.15 if pos in ("1B", "LF", "RF") else 0.0) else "R"
+        bats = "L" if rng.random() < 0.35 else "R"
+        con: dict[str, float | str] = {"potential": round(rng.uniform(0.96, 0.99) if elite
+                                                          else rng.uniform(0.91, 0.95), 2)}
+        if pos == "P":
+            con.update(rng.choice([
+                {"height_final_cm": round(rng.uniform(186, 193)), "frame": 0.9},     # power arm
+                {"command_talent": round(rng.uniform(0.93, 0.99), 2)},              # pinpoint
+                {"spin_tendency": rng.choice([-0.8, 0.8]), "frame": 0.75},          # spin
+            ]))
+            arm_slot = rng.choices(ARM_SLOTS, weights=ARM_SLOT_WEIGHTS)[0]
+        else:
+            con.update(rng.choice([
+                {"eye_talent": round(rng.uniform(0.9, 0.97), 2), "speed_talent": 0.85},  # table setter
+                {"frame": 0.95, "pull_tendency": 0.7},                                    # slugger
+                {"speed_talent": round(rng.uniform(0.93, 0.98), 2), "durability": 0.85},  # legs, glove
+            ]))
+            arm_slot = None
+        out.append(LegendSeed(f"G{offset:03d}{k}", name, pos, throws, bats, rng.choice(REGIONS),
+                              offset, 1, con=con, values=rng.choice(VALUES), elite=elite,
+                              arm_slot=arm_slot))
+    return out
+
 
 # Kept for older imports.
 EXAMPLE_SEEDS = LEGEND_SEEDS
