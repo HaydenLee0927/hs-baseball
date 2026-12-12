@@ -59,6 +59,11 @@ var result_popup
 var save_popup
 var game_screen
 var ceremony_view
+var event_view
+var settings_popup
+var decisions := []         # special-event decisions waiting for the manager
+var club := {}              # discipline, support, event options (bridge "events" minus decisions)
+var decision_btn: Button
 var watch_games := true     # play our games on the in-game screen
 var busy := false
 var intro
@@ -83,6 +88,7 @@ func _ready() -> void:
 		_run_automation()
 		return
 	schedule = _call({"cmd": "schedule"}).get("weeks", [])
+	on_events(_call({"cmd": "events"}))
 	_render()
 	_log("[color=#6b6155]엔진 연결됨. 훈련을 정하고 '한 주 진행'을 누르세요.[/color]")
 	intro.start(not _call({"cmd": "saves"}).get("slots", {}).is_empty())
@@ -285,6 +291,14 @@ func _build_ui() -> void:
 	watch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	watch.tooltip_text = "끄면 경기는 수석코치가 맡고 결과만 봅니다"
 	hb.add_child(watch)
+	decision_btn = _button("", DIRT, Color.WHITE, func(): if decisions.size(): event_view.open_decision(decisions[0]))
+	decision_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	decision_btn.tooltip_text = "정하지 않은 일. 다음 주까지 두면 기본 선택으로 처리됩니다"
+	decision_btn.hide()
+	hb.add_child(decision_btn)
+	var st := _button("설정", Color.TRANSPARENT, Color("#f6f1e6"), func(): settings_popup.open())
+	st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(st)
 	var sv := _button("저장", Color.TRANSPARENT, Color("#f6f1e6"), func(): save_popup.open())
 	sv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sv.tooltip_text = "저장 / 불러오기 (Ctrl+S)"
@@ -331,6 +345,12 @@ func _build_ui() -> void:
 	game_screen = preload("res://game_screen.gd").new()
 	add_child(game_screen)
 	game_screen.build(self)
+	event_view = preload("res://event_view.gd").new()
+	add_child(event_view)
+	event_view.build(self)
+	settings_popup = preload("res://settings_popup.gd").new()
+	add_child(settings_popup)
+	settings_popup.build(self)
 
 	# left column: roster + log
 	var left := VBoxContainer.new()
@@ -770,7 +790,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev.pressed and not ev.echo and ev.keycode == KEY_S and ev.ctrl_pressed:
 		save_popup.open()
 		get_viewport().set_input_as_handled()
-	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not busy:
+	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not event_view.is_open() and not settings_popup.visible and not busy:
 		_on_advance()
 		get_viewport().set_input_as_handled()
 
@@ -807,6 +827,9 @@ func _on_advance() -> void:
 	if busy:
 		return
 	busy = true
+	if not await event_view.confirm_open_decisions():
+		busy = false
+		return
 	var reply: Dictionary
 	if watch_games:
 		reply = await _advance_watched()
@@ -821,6 +844,9 @@ func _advance_to_next_game() -> void:
 	if busy:
 		return
 	busy = true
+	if not await event_view.confirm_open_decisions():
+		busy = false
+		return
 	for i in 12:
 		var reply: Dictionary
 		if watch_games:
@@ -844,6 +870,7 @@ func _show_week(reply: Dictionary) -> void:
 		ceremony_view.open(reply["ceremony"])
 	elif reply["box"].size() or reply["tournament"] != null:
 		result_popup.show_week(reply)
+	event_view.show_week(reply)
 
 
 ## Advance one week, watching our games on the in-game screen.
@@ -872,6 +899,9 @@ func _apply_week(reply: Dictionary, before: Dictionary) -> Dictionary:
 	if reply.is_empty():
 		return {}
 	state = reply["state"]
+	club = reply.get("club", club)
+	decisions = reply.get("decisions", [])
+	_update_decision_btn()
 
 	last_deltas = {}
 	var lines := []
@@ -901,8 +931,19 @@ func _apply_week(reply: Dictionary, before: Dictionary) -> Dictionary:
 	_log("[b][color=#b8693a]%s[/color][/b]" % label)
 	for g in reply["games"]:
 		_log("[color=#1f5c3a][b]경기[/b][/color]  " + g)
+	var kinds := {}
+	for n in reply.get("notices", []):
+		kinds[n["text"]] = n["kind"]
 	for n in reply["news"]:
-		_log("[color=#b23a1e][b]소식[/b][/color]  " + n)
+		match kinds.get(n, ""):
+			"omen":
+				_log("[color=#4a3f6b][b]전조[/b][/color]  [i]" + n + "[/i]")
+			"decision":
+				_log("[color=#b8693a][b]결정[/b][/color]  " + n)
+			"event_result":
+				_log("[color=#7a2e1c][b]결과[/b][/color]  " + n)
+			_:
+				_log("[color=#b23a1e][b]소식[/b][/color]  " + n)
 	for l in lines:
 		_log("· " + l)
 	_render()
@@ -914,8 +955,24 @@ func _on_new_state(new_state: Dictionary, message: String) -> void:
 	state = new_state
 	last_deltas = {}
 	selected_id = ""
+	on_events(_call({"cmd": "events"}))
 	_render()
 	_log("[b][color=#1f5c3a]%s[/color][/b]" % message)
+
+
+## A bridge "events" view (club state + open decisions).
+func on_events(view: Dictionary) -> void:
+	if view.is_empty():
+		return
+	decisions = view.get("decisions", [])
+	club = view.duplicate()
+	club.erase("decisions")
+	_update_decision_btn()
+
+
+func _update_decision_btn() -> void:
+	decision_btn.visible = decisions.size() > 0
+	decision_btn.text = "결정 대기 %d" % decisions.size()
 
 
 func _log(text: String) -> void:
@@ -946,6 +1003,38 @@ func _run_automation() -> void:
 					_show_week(r)
 					break
 		get_tree().create_timer(float(args.get("shot-at", "0.5"))).timeout.connect(_shot.bind(args["shot"]))
+		return
+	if args.has("event") or args.has("omen"):
+		# --event[=NAME] [--choose=N | --defaulted]: the first decision (of that event), its card,
+		# then the result of option N or of leaving it open. --omen: the first omen slip.
+		var want: String = args.get("event", "")
+		for i in 52 * 3:
+			var r := _advance()
+			result_popup.close()
+			if args.has("omen"):
+				if r["notices"].any(func(n): return n["kind"] == "omen" and (want == "" or n["event"] == want)):
+					event_view.show_week({"notices": r["notices"].filter(func(n): return n["kind"] == "omen")})
+					break
+				continue
+			var ds: Array = r["decisions"].filter(func(d): return want == "" or d["event"] == want)
+			if ds.is_empty():
+				continue
+			if args.has("defaulted"):
+				r = _advance()
+				result_popup.close()
+				r["decisions"] = []
+				r["notices"] = r["notices"].filter(func(n): return n["kind"] == "event_result")
+				event_view.show_week(r)
+			else:
+				event_view.queue.clear()
+				event_view.show_week({"decisions": ds})
+				if args.has("choose"):
+					await get_tree().process_frame
+					event_view._option_buttons[int(args["choose"]) - 1].pressed.emit()
+			break
+		for i in 8:
+			await get_tree().process_frame
+		_shot(args["shot"])
 		return
 	if args.has("plan"):   # --plan=ROW:KEY, e.g. 2:pitch:slider, picks it as a click would
 		var parts: PackedStringArray = args["plan"].split(":", true, 1)
@@ -1012,6 +1101,8 @@ func _run_automation() -> void:
 		_call({"cmd": "save", "slot": args["save"]})
 	if args.has("load"):
 		save_popup._load(args["load"])
+	if args.has("settings"):
+		settings_popup.open()
 	if args.has("saves"):
 		save_popup.open()
 	elif save_popup.visible:

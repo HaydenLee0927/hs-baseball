@@ -409,7 +409,8 @@ class SeasonEvents:
         text = fill(opt["result"], names)
         if defaulted:
             text = f"(결정을 미뤄 '{fill(opt['label'], names)}'(으)로 처리) " + text
-        out = self._news(engine, "event_result", text, pend.actors, {"event": pend.event, "choice": key})
+        out = self._news(engine, "event_result", text, pend.actors, {"event": pend.event, "choice": key,
+                                                                      "defaulted": defaulted})
         out += self.apply(engine, opt.get("effects", []), pend.actors, engine.rng)
         return out + self._check_support(engine, engine.rng)
 

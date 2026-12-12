@@ -5,7 +5,9 @@ line to stdin and reads one JSON reply per line from stdout:
 
     {"cmd": "state"}
     {"cmd": "assign", "player_id": "p1a2b", "focus": "pitch", "pitch": "slider"}
-    {"cmd": "advance"}         -> games, box scores, news, tournament, new state
+    {"cmd": "advance"}         -> games, box scores, news, tournament, new state, and for
+                                  special events "decisions", "notices" (omen / decision /
+                                  event_result / follow-up, with kind) and "club"
     {"cmd": "schedule"}        -> the 52-week calendar
     {"cmd": "scout"}           -> map scouting screen data (scouting.MapScouting.view)
     {"cmd": "scout_plan", "actions": [{"kind": "school", "id": "m03"}, ...]}  -> this week's trips
@@ -302,6 +304,35 @@ class Session:
             engine.rng.seed(random.SystemRandom().randrange(2**62))
 
 
+# Event-system news the client shows as cards, not just log lines.
+NOTICE_KINDS = {"omen", "decision", "event_result", "undrafted", "draft_withdrawn", "dismissal"}
+
+
+def notices(engine: Engine, events) -> list[dict]:
+    """Omens, decisions, results and follow-ups of special events, with their kind
+    so the client can tell a 전조 from a consequence."""
+    hook = engine.hooks.events
+    out = []
+    for e in events:
+        if e.team_id not in (None, engine.world.user_team_id):
+            continue
+        if e.kind not in NOTICE_KINDS and e.kind not in hook.events:
+            continue
+        ev = e.data.get("event")
+        out.append({"kind": e.kind, "text": e.text, "event": ev,
+                    "title": e.data.get("title") or hook.events.get(ev or "", {}).get("title", ""),
+                    "player_id": e.player_id, "choice": e.data.get("choice"),
+                    "defaulted": bool(e.data.get("defaulted"))})
+    return out
+
+
+def club(engine: Engine) -> dict:
+    """Team discipline and support, without the open decisions."""
+    v = engine.hooks.events.view(engine)
+    v.pop("decisions")
+    return v
+
+
 def week_reply(session: Session, report) -> dict:
     session.autosave()   # saves only happen between weeks
     engine = session.engine
@@ -319,6 +350,7 @@ def week_reply(session: Session, report) -> dict:
                 "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
     return {"label": report.label, "games": games, "news": news, "tournament": tour,
             "decisions": engine.hooks.events.view(engine)["decisions"],
+            "notices": notices(engine, report.events), "club": club(engine),
             "box": [box_score(g, uid) for g in user_games],
             "ceremony": ceremony(engine, report),
             "state": {**state(engine), "ironman": session.ironman}}
@@ -362,7 +394,8 @@ def handle(session: Session, msg: dict) -> dict:
         return engine.hooks.events.view(engine)
     if cmd == "choose":
         news = engine.choose_event(str(msg["id"]), str(msg["option"]))
-        return {"news": [e.text for e in news], "events": engine.hooks.events.view(engine)}
+        return {"news": [e.text for e in news], "notices": notices(engine, news),
+                "events": engine.hooks.events.view(engine)}
     if cmd == "event_config":
         engine.set_event_options(**{k: v for k, v in msg.items() if k != "cmd"})
         return engine.hooks.events.view(engine)
