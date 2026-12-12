@@ -1,0 +1,709 @@
+extends Control
+## Roster + player detail screen, driven by the real Python engine.
+##
+## The engine runs as a child process (`hsb.bridge`), and this script talks to
+## it with one JSON line per command over stdin/stdout. See README.md.
+
+const BG := Color("#f4efe6")
+const INK := Color("#1d1a16")
+const DIRT := Color("#b8693a")
+const GRASS := Color("#1f5c3a")
+const CARD := Color("#fffaf2")
+const LINE := Color("#d9cfbf")
+const MUTED := Color("#6b6155")
+const SEL := Color("#e9dcc4")
+const HI := Color("#f2c230")
+const UP := Color("#1f7a45")
+const WARN := Color("#b23a1e")
+
+const PITCH_KO := {"slider": "슬라이더", "curve": "커브", "cutter": "커터",
+	"sinker": "투심", "changeup": "체인지업", "splitter": "스플리터"}
+const POS_KO := {"P": "투수", "C": "포수", "1B": "1루", "2B": "2루", "3B": "3루",
+	"SS": "유격", "LF": "좌익", "CF": "중견", "RF": "우익"}
+const ORIGIN_KO := {"random": "일반 입학", "legend": "전설 유망주", "sibling": "졸업생 동생",
+	"son": "졸업생 아들", "transfer": "전학생"}
+const PITCHER_COLS := [["이름", 96], ["학년", 40], ["투", 30], ["구속", 50], ["구위", 44],
+	["제구", 44], ["스태", 44], ["주무기", 108], ["피로", 44], ["이번 주 훈련", 0]]
+const HITTER_COLS := [["이름", 96], ["학년", 40], ["위치", 44], ["컨택", 44], ["파워", 44],
+	["선구", 44], ["주력", 44], ["수비", 44], ["피로", 44], ["이번 주 훈련", 0]]
+
+var title_font: Font
+var body_font: Font
+var bold_font: FontVariation
+
+var _io: FileAccess
+var _pid := -1
+
+var state := {}
+var group := "pitcher"
+var selected_id := ""
+var tab_index := 0
+var last_deltas := {}   # player id -> {"stat": delta}
+
+var week_label: Label
+var school_label: Label
+var roster_box: VBoxContainer
+var header_row: HBoxContainer
+var group_buttons := {}
+var detail_name: Label
+var detail_info: Label
+var tabs: TabContainer
+var log_text: RichTextLabel
+
+
+func _ready() -> void:
+	title_font = load("res://fonts/BlackHanSans-Regular.ttf")
+	body_font = load("res://fonts/IBMPlexSansKR-Regular.ttf")
+	bold_font = FontVariation.new()
+	bold_font.base_font = body_font
+	bold_font.variation_embolden = 0.6
+	theme = _make_theme()
+	_build_ui()
+	if not _start_bridge():
+		return
+	state = _call({"cmd": "state"})
+	_render()
+	_log("[color=#6b6155]엔진 연결됨. 훈련을 정하고 '한 주 진행'을 누르세요.[/color]")
+	_run_automation()
+
+
+func _exit_tree() -> void:
+	if _io:
+		_io.store_line(JSON.stringify({"cmd": "quit"}))
+		_io.flush()
+	if _pid > 0:
+		OS.kill(_pid)
+
+
+# ---------------------------------------------------------------- engine bridge
+func _engine_root() -> String:
+	var env := OS.get_environment("HSB_ENGINE_ROOT")
+	if env != "":
+		return env
+	return ProjectSettings.globalize_path("res://").path_join("../..").simplify_path()
+
+
+func _start_bridge() -> bool:
+	var py := OS.get_environment("HSB_PYTHON")
+	if py == "":
+		py = "python" if OS.get_name() == "Windows" else "python3"
+	var boot := "import sys; sys.path.insert(0, r'%s'); from hsb.bridge import main; main()" % _engine_root()
+	var proc := OS.execute_with_pipe(py, ["-u", "-c", boot])
+	if proc.is_empty():
+		_log("[color=#b23a1e]파이썬 엔진을 시작하지 못했습니다 (%s).[/color]" % py)
+		return false
+	_io = proc["stdio"]
+	_pid = proc["pid"]
+	return true
+
+
+func _call(msg: Dictionary) -> Dictionary:
+	_io.store_line(JSON.stringify(msg))
+	_io.flush()
+	var line := _io.get_line()
+	var reply = JSON.parse_string(line)
+	if typeof(reply) != TYPE_DICTIONARY or not reply.get("ok", false):
+		_log("[color=#b23a1e]엔진 오류: %s[/color]" % (line if reply == null else str(reply.get("error"))))
+		return {}
+	return reply
+
+
+# ---------------------------------------------------------------- theme
+func _box(bg: Color, border := Color.TRANSPARENT, radius := 8, pad := 8, bw := 0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(bw)
+	s.set_corner_radius_all(radius)
+	s.set_content_margin_all(pad)
+	return s
+
+
+func _make_theme() -> Theme:
+	var t := Theme.new()
+	t.default_font = body_font
+	t.default_font_size = 15
+	t.set_color("font_color", "Label", INK)
+	for kind in ["Button", "OptionButton"]:
+		t.set_color("font_color", kind, INK)
+		t.set_color("font_hover_color", kind, INK)
+		t.set_color("font_pressed_color", kind, INK)
+		t.set_color("font_focus_color", kind, INK)
+	t.set_stylebox("normal", "OptionButton", _box(BG, LINE, 6, 5, 1))
+	t.set_stylebox("hover", "OptionButton", _box(SEL, LINE, 6, 5, 1))
+	t.set_stylebox("pressed", "OptionButton", _box(SEL, DIRT, 6, 5, 1))
+	t.set_stylebox("focus", "OptionButton", _box(Color.TRANSPARENT, HI, 6, 5, 2))
+	t.set_font_size("font_size", "OptionButton", 14)
+	t.set_stylebox("panel", "PopupMenu", _box(CARD, LINE, 6, 4, 1))
+	t.set_color("font_color", "PopupMenu", INK)
+	t.set_color("font_hover_color", "PopupMenu", INK)
+	t.set_stylebox("hover", "PopupMenu", _box(SEL, Color.TRANSPARENT, 4, 4))
+	var tab_panel := _box(CARD, Color.TRANSPARENT, 0, 14)
+	tab_panel.corner_radius_bottom_left = 11
+	tab_panel.corner_radius_bottom_right = 11
+	t.set_stylebox("panel", "TabContainer", tab_panel)
+	t.set_stylebox("tab_selected", "TabContainer", _box(CARD, Color.TRANSPARENT, 0, 10))
+	t.set_stylebox("tab_unselected", "TabContainer", _box(SEL, Color.TRANSPARENT, 0, 10))
+	t.set_stylebox("tab_hovered", "TabContainer", _box(LINE, Color.TRANSPARENT, 0, 10))
+	t.set_stylebox("tabbar_background", "TabContainer", _box(SEL, Color.TRANSPARENT, 0, 0))
+	t.set_color("font_selected_color", "TabContainer", INK)
+	t.set_color("font_unselected_color", "TabContainer", MUTED)
+	t.set_color("font_hovered_color", "TabContainer", INK)
+	t.set_font("font", "TabContainer", bold_font)
+	t.set_stylebox("normal", "RichTextLabel", _box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 10))
+	t.set_color("default_color", "RichTextLabel", INK)
+	t.set_font_size("normal_font_size", "RichTextLabel", 14)
+	return t
+
+
+func _label(text: String, size := 15, color := INK, font: Font = null, width := 0) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	if font:
+		l.add_theme_font_override("font", font)
+	if width > 0:
+		l.custom_minimum_size.x = width
+		l.clip_text = true
+	return l
+
+
+func _button(text: String, bg: Color, fg: Color, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 42)
+	b.add_theme_font_override("font", bold_font)
+	for st in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(st, fg)
+	b.add_theme_stylebox_override("normal", _box(bg, fg if bg.a == 0 else Color.TRANSPARENT, 8, 14, 2 if bg.a == 0 else 0))
+	b.add_theme_stylebox_override("hover", _box(bg.lightened(0.12) if bg.a > 0 else Color(1, 1, 1, 0.12), fg if bg.a == 0 else Color.TRANSPARENT, 8, 14, 2 if bg.a == 0 else 0))
+	b.add_theme_stylebox_override("pressed", _box(bg.darkened(0.1) if bg.a > 0 else Color(0, 0, 0, 0.15), fg if bg.a == 0 else Color.TRANSPARENT, 8, 14, 2 if bg.a == 0 else 0))
+	b.add_theme_stylebox_override("focus", _box(Color.TRANSPARENT, HI, 8, 14, 3))
+	b.pressed.connect(cb)
+	return b
+
+
+# ---------------------------------------------------------------- layout
+func _build_ui() -> void:
+	var bg := Panel.new()
+	bg.add_theme_stylebox_override("panel", _box(BG, Color.TRANSPARENT, 0, 0))
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+
+	var root := VBoxContainer.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_theme_constant_override("separation", 0)
+	add_child(root)
+
+	# header
+	var head := PanelContainer.new()
+	head.add_theme_stylebox_override("panel", _box(GRASS, Color.TRANSPARENT, 0, 16))
+	root.add_child(head)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 14)
+	head.add_child(hb)
+	var titles := VBoxContainer.new()
+	titles.add_theme_constant_override("separation", 0)
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(titles)
+	school_label = _label("", 34, Color("#f6f1e6"), title_font)
+	titles.add_child(school_label)
+	titles.add_child(_label("Godot 데모: 실제 파이썬 엔진(hsb)에 연결된 주간 훈련 화면", 14, Color(0.96, 0.94, 0.9, 0.85)))
+	var wk := PanelContainer.new()
+	wk.add_theme_stylebox_override("panel", _box(DIRT, Color.TRANSPARENT, 8, 10))
+	wk.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(wk)
+	week_label = _label("", 19, Color.WHITE, title_font)
+	wk.add_child(week_label)
+	var adv := _button("한 주 진행  ▶", HI, INK, _on_advance)
+	adv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(adv)
+
+	# body
+	var body := HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 14)
+	var margin := MarginContainer.new()
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 14)
+	root.add_child(margin)
+	margin.add_child(body)
+
+	# left column: roster + log
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 1.45
+	left.add_theme_constant_override("separation", 14)
+	body.add_child(left)
+
+	var roster_panel := _panel()
+	roster_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(roster_panel)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 0)
+	roster_panel.add_child(rv)
+	var rhead := HBoxContainer.new()
+	rhead.add_theme_constant_override("separation", 8)
+	var rhead_pad := _pad(rhead, 12, 8)
+	rv.add_child(rhead_pad)
+	var h2 := _label("선수단", 22, INK, title_font)
+	h2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rhead.add_child(h2)
+	for g in [["pitcher", "투수"], ["hitter", "야수"]]:
+		var gb := Button.new()
+		gb.text = g[1]
+		gb.toggle_mode = true
+		gb.custom_minimum_size = Vector2(64, 34)
+		gb.add_theme_stylebox_override("normal", _box(BG, LINE, 6, 6, 1))
+		gb.add_theme_stylebox_override("hover", _box(SEL, LINE, 6, 6, 1))
+		gb.add_theme_stylebox_override("pressed", _box(GRASS, GRASS, 6, 6, 1))
+		gb.add_theme_stylebox_override("hover_pressed", _box(GRASS, GRASS, 6, 6, 1))
+		gb.add_theme_color_override("font_pressed_color", Color.WHITE)
+		gb.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
+		gb.add_theme_font_override("font", bold_font)
+		gb.pressed.connect(_set_group.bind(g[0]))
+		rhead.add_child(gb)
+		group_buttons[g[0]] = gb
+	rv.add_child(_rule())
+	header_row = HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 6)
+	rv.add_child(_pad(header_row, 12, 6))
+	rv.add_child(_rule())
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rv.add_child(scroll)
+	roster_box = VBoxContainer.new()
+	roster_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roster_box.add_theme_constant_override("separation", 0)
+	scroll.add_child(roster_box)
+
+	var log_panel := _panel()
+	log_panel.custom_minimum_size.y = 150
+	left.add_child(log_panel)
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 0)
+	log_panel.add_child(lv)
+	lv.add_child(_pad(_label("이번 주 소식", 18, INK, title_font), 12, 6))
+	lv.add_child(_rule())
+	log_text = RichTextLabel.new()
+	log_text.bbcode_enabled = true
+	log_text.scroll_following = true
+	log_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	log_text.add_theme_font_override("bold_font", bold_font)
+	lv.add_child(log_text)
+
+	# right column: detail
+	var right := _panel()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(right)
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 0)
+	var inset := _pad(dv, 1, 1)
+	right.add_child(inset)
+	var who := VBoxContainer.new()
+	who.add_theme_constant_override("separation", 0)
+	dv.add_child(_pad(who, 14, 10))
+	detail_name = _label("", 28, INK, title_font)
+	who.add_child(detail_name)
+	detail_info = _label("", 14, MUTED)
+	who.add_child(detail_info)
+	tabs = TabContainer.new()
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tabs.tab_changed.connect(func(i): tab_index = i)
+	dv.add_child(tabs)
+
+
+func _panel() -> PanelContainer:
+	var p := PanelContainer.new()
+	var s := _box(CARD, LINE, 12, 0, 1)
+	p.add_theme_stylebox_override("panel", s)
+	return p
+
+
+func _pad(c: Control, h: int, v: int) -> MarginContainer:
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", h)
+	m.add_theme_constant_override("margin_right", h)
+	m.add_theme_constant_override("margin_top", v)
+	m.add_theme_constant_override("margin_bottom", v)
+	m.add_child(c)
+	return m
+
+
+func _rule() -> ColorRect:
+	var r := ColorRect.new()
+	r.color = LINE
+	r.custom_minimum_size.y = 1
+	return r
+
+
+# ---------------------------------------------------------------- render
+func _players() -> Array:
+	var out := []
+	for p in state.get("roster", []):
+		if p["is_pitcher"] == (group == "pitcher"):
+			out.append(p)
+	return out
+
+
+func _find(id: String) -> Dictionary:
+	for p in state.get("roster", []):
+		if p["id"] == id:
+			return p
+	return {}
+
+
+func _render() -> void:
+	if state.is_empty():
+		return
+	school_label.text = "%s 야구부" % state["school"]
+	week_label.text = "%d년 %s · %s" % [state["year"], state["month"], state["label"]]
+	for g in group_buttons:
+		group_buttons[g].button_pressed = (g == group)
+	var players := _players()
+	if _find(selected_id).is_empty() or _find(selected_id)["is_pitcher"] != (group == "pitcher"):
+		selected_id = players[0]["id"] if players.size() else ""
+	_render_roster(players)
+	_render_detail()
+
+
+func _render_roster(players: Array) -> void:
+	for c in header_row.get_children():
+		c.queue_free()
+	var cols: Array = PITCHER_COLS if group == "pitcher" else HITTER_COLS
+	for col in cols:
+		var l := _label(col[0], 13, MUTED, bold_font, col[1])
+		if col[1] == 0:
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		header_row.add_child(l)
+	for c in roster_box.get_children():
+		c.queue_free()
+	for p in players:
+		roster_box.add_child(_row(p))
+
+
+func _row(p: Dictionary) -> Control:
+	var on: bool = p["id"] == selected_id
+	var row := PanelContainer.new()
+	row.add_theme_stylebox_override("panel", _box(SEL if on else Color.TRANSPARENT, Color.TRANSPARENT, 0, 0))
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.gui_input.connect(_on_row_input.bind(p["id"]))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	row.add_child(v)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	v.add_child(_pad(h, 12, 5))
+	v.add_child(_rule())
+	if on:
+		var bar := ColorRect.new()
+		bar.color = DIRT
+		bar.custom_minimum_size.x = 4
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(bar)
+		bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var d: Dictionary = last_deltas.get(p["id"], {})
+	h.add_child(_label(p["name"], 15, INK, bold_font, 96))
+	h.add_child(_label("%d" % p["grade"], 15, INK, null, 40))
+	if p["is_pitcher"]:
+		h.add_child(_label("좌" if p["throws"] == "L" else "우", 15, INK, null, 30))
+		h.add_child(_stat_cell(p["velocity"], d.get("velocity", 0.0), 50))
+		for k in ["stuff", "control", "stamina"]:
+			h.add_child(_stat_cell(p[k], d.get(k, 0.0), 44))
+		var best := _best_pitch(p)
+		h.add_child(_label("-" if best.is_empty() else "%s %d" % [PITCH_KO[best[0]], best[1]], 15, INK, null, 108))
+	else:
+		h.add_child(_label(POS_KO.get(p["position"], p["position"]), 15, INK, null, 44))
+		for k in ["contact", "power", "eye", "speed", "fielding"]:
+			h.add_child(_stat_cell(p[k], d.get(k, 0.0), 44))
+	var fat := _label("%d" % roundi(p["fatigue"]), 15, WARN if p["fatigue"] > 55 else INK, bold_font if p["fatigue"] > 55 else null, 44)
+	h.add_child(fat)
+	var opt := _plan_option(p)
+	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(opt)
+	return row
+
+
+func _stat_cell(v: float, delta: float, width: int) -> Control:
+	var box := HBoxContainer.new()
+	box.custom_minimum_size.x = width
+	box.add_theme_constant_override("separation", 1)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_label("%d" % floori(v), 15))
+	if delta >= 0.5:
+		box.add_child(_label("↑", 13, UP, bold_font))
+	return box
+
+
+func _best_pitch(p: Dictionary) -> Array:
+	var best := []
+	for k in p["pitches"]:
+		if best.is_empty() or p["pitches"][k] > best[1]:
+			best = [k, p["pitches"][k]]
+	return best
+
+
+func _drill_short(key: String) -> String:
+	return String(state["drills"][key]).split(":")[0]
+
+
+func _plan_option(p: Dictionary) -> OptionButton:
+	var opt := OptionButton.new()
+	opt.fit_to_longest_item = false
+	opt.custom_minimum_size.x = 120
+	opt.add_theme_font_override("font", body_font)
+	var keys := []
+	var drills: Array = state["pitcher_drills"] if p["is_pitcher"] else state["hitter_drills"]
+	for k in drills:
+		if k == "pitch":
+			keys.append("pitch:")
+			for pk in PITCH_KO:
+				keys.append("pitch:" + pk)
+		else:
+			keys.append(k)
+	var plan: Dictionary = p["plan"]
+	var current: String = plan["focus"]
+	if current == "pitch":
+		current = "pitch:" + ("" if plan["pitch"] == null else str(plan["pitch"]))
+	for i in keys.size():
+		var k: String = keys[i]
+		var text := ""
+		if k == "pitch:":
+			text = "변화구: 코치에게 맡김"
+		elif k.begins_with("pitch:"):
+			var pk := k.substr(6)
+			text = "변화구: " + PITCH_KO[pk] + ("" if p["pitches"].has(pk) else " (신규)")
+		else:
+			text = _drill_short(k)
+		opt.add_item(text, i)
+		opt.set_item_metadata(i, k)
+		if k == current:
+			opt.select(i)
+	opt.item_selected.connect(_on_plan_selected.bind(p["id"], opt))
+	return opt
+
+
+func _render_detail() -> void:
+	var want := tab_index   # removing pages fires tab_changed, so keep the choice
+	for c in tabs.get_children():
+		tabs.remove_child(c)
+		c.queue_free()
+	var p := _find(selected_id)
+	if p.is_empty():
+		return
+	detail_name.text = p["name"]
+	var hand := ("좌" if p["throws"] == "L" else "우") + "투" + ("좌" if p["bats"] == "L" else "우") + "타"
+	detail_info.text = "%d학년 · %s · %s · %dcm %dkg" % [p["grade"], POS_KO.get(p["position"], p["position"]), hand, roundi(p["height_cm"]), roundi(p["weight_kg"])]
+	var d: Dictionary = last_deltas.get(p["id"], {})
+
+	var ab := _tab_page("능력치")
+	if p["is_pitcher"]:
+		ab.add_child(_section("투구"))
+		ab.add_child(_bar_row("구속", p["velocity"], 110, 160, d.get("velocity", 0.0), "%d km/h" % floori(p["velocity"])))
+		for k in [["stuff", "구위"], ["control", "제구"], ["stamina", "스태미나"]]:
+			ab.add_child(_bar_row(k[1], p[k[0]], 0, 100, d.get(k[0], 0.0)))
+	ab.add_child(_section("타격·수비"))
+	for k in [["contact", "컨택"], ["power", "파워"], ["eye", "선구안"], ["speed", "주력"], ["fielding", "수비"]]:
+		ab.add_child(_bar_row(k[1], p[k[0]], 0, 100, d.get(k[0], 0.0)))
+
+	if p["is_pitcher"]:
+		var pi := _tab_page("구종")
+		pi.add_child(_section("직구 %d km/h" % floori(p["velocity"])))
+		if p["pitches"].is_empty():
+			pi.add_child(_label("아직 변화구가 없습니다. 훈련에서 새 구종을 골라 보세요.", 14, MUTED))
+		var ks: Array = p["pitches"].keys()
+		ks.sort_custom(func(a, b): return p["pitches"][a] > p["pitches"][b])
+		for k in ks:
+			pi.add_child(_bar_row(PITCH_KO[k], p["pitches"][k], 0, 100, d.get("pitch:" + k, 0.0)))
+
+	var bo := _tab_page("체격·상태")
+	bo.add_child(_section("체격"))
+	bo.add_child(_kv("키", "%.1f cm" % p["height_cm"]))
+	bo.add_child(_kv("체중", "%.1f kg" % p["weight_kg"]))
+	bo.add_child(_section("컨디션"))
+	bo.add_child(_bar_row("피로", p["fatigue"], 0, 100, 0.0, "%d" % roundi(p["fatigue"]), WARN if p["fatigue"] > 55 else DIRT))
+	bo.add_child(_bar_row("사기", p["morale"], 0, 100, 0.0))
+	bo.add_child(_kv("부상", "없음" if p["injury_weeks"] == 0 else "%d주 결장" % p["injury_weeks"]))
+	bo.add_child(_kv("입단 경로", ORIGIN_KO.get(p["origin"], p["origin"])))
+	tab_index = clampi(want, 0, tabs.get_tab_count() - 1)
+	tabs.current_tab = tab_index
+
+
+func _tab_page(title: String) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.name = title
+	v.add_theme_constant_override("separation", 8)
+	tabs.add_child(v)
+	return v
+
+
+func _section(text: String) -> Control:
+	var l := _label(text, 14, MUTED, bold_font)
+	return _pad(l, 0, 2)
+
+
+func _kv(k: String, v: String) -> Control:
+	var h := HBoxContainer.new()
+	h.add_child(_label(k, 15, MUTED, null, 90))
+	h.add_child(_label(v, 15, INK, bold_font))
+	return h
+
+
+func _grade(v: float) -> Array:
+	var table := [[90, "S", "#c0392b"], [80, "A", "#d35400"], [70, "B", "#b8860b"], [60, "C", "#2e7d32"],
+		[50, "D", "#1f6f8b"], [40, "E", "#3f51b5"], [20, "F", "#6b6155"], [0, "G", "#8d8478"]]
+	for row in table:
+		if v >= row[0]:
+			return [row[1], Color(row[2])]
+	return ["G", Color("#8d8478")]
+
+
+func _bar_row(label: String, v: float, lo: float, hi: float, delta := 0.0, shown := "", color := GRASS) -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	h.add_child(_label(label, 15, INK, null, 72))
+	var track := PanelContainer.new()
+	track.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	track.custom_minimum_size.y = 12
+	track.add_theme_stylebox_override("panel", _box(LINE, Color.TRANSPARENT, 6, 0))
+	var bar := ProgressBar.new()
+	bar.min_value = lo
+	bar.max_value = hi
+	bar.value = v
+	bar.show_percentage = false
+	bar.custom_minimum_size.y = 12
+	bar.add_theme_stylebox_override("background", _box(LINE, Color.TRANSPARENT, 6, 0))
+	bar.add_theme_stylebox_override("fill", _box(color, Color.TRANSPARENT, 6, 0))
+	track.add_child(bar)
+	h.add_child(track)
+	if lo == 0 and hi == 100 and shown == "":
+		var g := _grade(v)
+		var badge := PanelContainer.new()
+		badge.custom_minimum_size = Vector2(26, 0)
+		badge.add_theme_stylebox_override("panel", _box(g[1], Color.TRANSPARENT, 4, 2))
+		var gl := _label(g[0], 14, Color.WHITE, title_font)
+		gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.add_child(gl)
+		h.add_child(badge)
+	var num := _label(shown if shown != "" else "%d" % floori(v), 15, INK, bold_font, 70 if shown != "" else 34)
+	num.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(num)
+	var dl := _label(("+%.1f" % delta) if delta >= 0.05 else "", 13, UP, bold_font, 40)
+	h.add_child(dl)
+	return h
+
+
+# ---------------------------------------------------------------- input
+func _set_group(g: String) -> void:
+	group = g
+	tab_index = 0
+	_render()
+
+
+func _on_row_input(ev: InputEvent, id: String) -> void:
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		_select(id)
+
+
+func _select(id: String) -> void:
+	selected_id = id
+	_render()
+
+
+func _on_plan_selected(index: int, id: String, opt: OptionButton) -> void:
+	var key: String = opt.get_item_metadata(index)
+	var msg := {"cmd": "assign", "player_id": id, "focus": key, "intensity": "normal"}
+	if key.begins_with("pitch:"):
+		msg["focus"] = "pitch"
+		msg["pitch"] = null if key == "pitch:" else key.substr(6)
+	if _call(msg).is_empty():
+		return
+	var p := _find(id)
+	p["plan"] = {"focus": msg["focus"], "intensity": "normal", "pitch": msg.get("pitch")}
+
+
+func _on_advance() -> void:
+	var before := {}
+	for p in state["roster"]:
+		before[p["id"]] = p
+	var label: String = state["label"]
+	var reply := _call({"cmd": "advance"})
+	if reply.is_empty():
+		return
+	state = reply["state"]
+	last_deltas = {}
+	var lines := []
+	var order: Array = _players() + state["roster"].filter(func(q): return q["is_pitcher"] != (group == "pitcher"))
+	for p in order:
+		var old: Dictionary = before.get(p["id"], {})
+		if old.is_empty():
+			continue
+		var d := {}
+		var parts := []
+		var keys := ["velocity", "stuff", "control", "stamina"] if p["is_pitcher"] else ["contact", "power", "eye", "speed", "fielding"]
+		var names := {"velocity": "구속", "stuff": "구위", "control": "제구", "stamina": "스태미나",
+			"contact": "컨택", "power": "파워", "eye": "선구안", "speed": "주력", "fielding": "수비"}
+		for k in keys:
+			var dv: float = p[k] - old[k]
+			d[k] = dv
+			if dv >= 0.3:
+				parts.append("%s +%.1f" % [names[k], dv])
+		for k in p["pitches"]:
+			var dv: float = p["pitches"][k] - old["pitches"].get(k, 0.0)
+			d["pitch:" + k] = dv
+			if dv >= 0.3:
+				parts.append("%s +%.1f" % [PITCH_KO[k], dv])
+		last_deltas[p["id"]] = d
+		if parts.size() and lines.size() < 4:
+			lines.append("[b]%s[/b] %s" % [p["name"], ", ".join(parts)])
+	_log("[b][color=#b8693a]%s[/color][/b]" % label)
+	for g in reply["games"]:
+		_log("[color=#1f5c3a][b]경기[/b][/color]  " + g)
+	for n in reply["news"]:
+		_log("[color=#b23a1e][b]소식[/b][/color]  " + n)
+	for l in lines:
+		_log("· " + l)
+	_render()
+
+
+func _log(text: String) -> void:
+	log_text.append_text(text + "\n")
+
+
+# ---------------------------------------------------------------- screenshots (CI / docs)
+# godot --path . -- --weeks=3 --group=pitcher --select=1 --tab=1 --shot=out.png
+func _run_automation() -> void:
+	var args := {}
+	for a in OS.get_cmdline_user_args():
+		var kv: PackedStringArray = a.trim_prefix("--").split("=", true, 1)
+		args[kv[0]] = kv[1] if kv.size() > 1 else ""
+	if args.is_empty():
+		return
+	group = args.get("group", group)
+	_render()
+	if args.has("plan"):   # --plan=ROW:KEY, e.g. 2:pitch:slider, picks it as a click would
+		var parts: PackedStringArray = args["plan"].split(":", true, 1)
+		var p: Dictionary = _players()[int(parts[0])]
+		var opt := _plan_option(p)
+		for i in opt.item_count:
+			if opt.get_item_metadata(i) == parts[1]:
+				_on_plan_selected(i, p["id"], opt)
+		opt.free()
+	for i in int(args.get("weeks", "0")):
+		_on_advance()
+	var players := _players()
+	var idx := int(args.get("select", "0"))
+	if idx < players.size():
+		selected_id = players[idx]["id"]
+	tab_index = int(args.get("tab", "0"))
+	_render()
+	if args.has("shot"):
+		for i in 8:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(args["shot"])
+		get_tree().quit()

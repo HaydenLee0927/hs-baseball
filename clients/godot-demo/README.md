@@ -1,0 +1,40 @@
+# Godot 데모: 선수단 + 상세 화면
+
+웹 데모(한 줄에 한 선수 명단 + 프로스피식 상세 탭)와 같은 화면을 Godot 4.8로 만든 비교용 데모입니다.
+웹 데모와 달리 **가짜 데이터가 아니라 실제 파이썬 엔진(`hsb`)** 에 붙어 있습니다.
+
+![투수 명단과 구종 탭](screenshots/godot-pitchers.png)
+
+## 실행
+
+1. [Godot 4.8](https://godotengine.org/download) 을 받습니다 (설치 없이 실행 파일 하나).
+2. 파이썬 3.11 이상이 `python`(Windows) 또는 `python3`(macOS/Linux)로 실행되는지 확인합니다.
+   다른 파이썬을 쓰려면 환경 변수 `HSB_PYTHON` 에 경로를 넣습니다.
+3. Godot에서 `clients/godot-demo/project.godot` 를 열고 F5.
+
+명단에서 훈련을 고르고 **한 주 진행** 을 누르면 엔진이 한 주를 돌리고, 오른 능력치는 ↑ 와 +수치로 표시됩니다.
+
+스크린샷 자동 촬영 (문서용):
+`godot --path . -- --weeks=4 --group=pitcher --select=2 --tab=1 --shot=out.png`
+
+## Godot ↔ 파이썬 엔진 연결 방식
+
+```
+Godot (main.gd)  ── stdin: {"cmd":"advance"} ──▶  python -m hsb.bridge  ──▶ hsb.engine.Engine
+                 ◀── stdout: {"ok":true,"state":{...}} ──
+```
+
+- `hsb/bridge.py` 가 엔진을 자식 프로세스로 띄우고 한 줄에 JSON 하나씩 주고받습니다 (`state`, `assign`, `advance`, `quit`).
+- Godot은 `OS.execute_with_pipe()` 로 그 프로세스를 띄웁니다. 엔진 코드는 한 줄도 바뀌지 않았습니다.
+- 같은 브리지를 Electron/Tauri 클라이언트도 그대로 쓸 수 있습니다.
+
+## 스팀 출시 시 차이
+
+| | Godot | 웹 (Electron / Tauri) |
+|---|---|---|
+| 화면 만들기 | 노드 + GDScript (파이썬과 문법이 비슷) | HTML/CSS/JS, 표·텍스트가 많은 화면에 가장 강함 |
+| 파이썬 엔진 | 자식 프로세스 + 이 브리지 | 똑같이 자식 프로세스 + 이 브리지 |
+| 파이썬 동봉 | PyInstaller로 엔진을 exe 하나로 묶어 게임 폴더에 같이 넣음 (두 방식 동일) | 동일 |
+| 스팀 기능(업적, 클라우드) | GodotSteam GDExtension 플러그인 | steamworks.js (오버레이는 Electron에서 손이 더 감) |
+| 빌드 크기 | 약 70~90MB (+ 파이썬 엔진 20~40MB) | Electron 약 150MB+, Tauri 10MB 안팎 (+ 파이썬) |
+| 나중에 애니메이션·연출 | 강함 (경기 장면, 트윈, 셰이더) | CSS/캔버스로 가능하지만 직접 짜야 함 |
