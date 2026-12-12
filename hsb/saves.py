@@ -24,7 +24,7 @@ from typing import Callable
 
 from .engine import Engine
 
-SAVE_VERSION = 2
+SAVE_VERSION = 3
 SUFFIX = ".hsbsave"
 
 
@@ -40,8 +40,15 @@ def _v1_map_scouting(engine: Engine) -> Engine:
     return engine
 
 
+def _v2_season_events(engine: Engine) -> Engine:
+    """v3 added special events: a v2 save starts them fresh."""
+    from .events import SeasonEvents
+    engine.hooks.events = SeasonEvents()
+    return engine
+
+
 # version -> function upgrading the unpickled engine to version + 1
-MIGRATIONS: dict[int, Callable[[Engine], Engine]] = {1: _v1_map_scouting}
+MIGRATIONS: dict[int, Callable[[Engine], Engine]] = {1: _v1_map_scouting, 2: _v2_season_events}
 
 _SLOT_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 

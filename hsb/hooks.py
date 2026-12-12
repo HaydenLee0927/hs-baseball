@@ -10,7 +10,7 @@ so there is no base class to inherit).
     Hooks.scouting     what the manager is allowed to see about a player
     Hooks.opponent_ai  how a team pitches against a given lineup
     Hooks.transfers    the fall transfer window (스토브리그)
-    Hooks.events       special events each week (discipline, slumps, ...)
+    Hooks.events       special events each week (events.py, text in data/events.json)
     Hooks.pro_career   yearly pro stats for drafted graduates
 """
 from __future__ import annotations
@@ -279,11 +279,44 @@ class NoTransfers:
 
 # ================================================================ events
 class EventHook(Protocol):
+    def start_week(self, engine: "Engine") -> list[Event]:
+        """Before the week: settle decisions the manager left open."""
+        ...
+
     def on_week(self, engine: "Engine", spec: "WeekSpec", rng: random.Random) -> list[Event]: ...
+
+    def training_factor(self, engine: "Engine", p: Player) -> float:
+        """Training share for one of the user's players (1.0 = no change)."""
+        ...
+
+    def banned(self, engine: "Engine", team: "Team") -> bool:
+        """True while the team is barred from national tournaments."""
+        ...
+
+    def draft_pool(self, engine: "Engine", seniors: list[Player]) -> list[Player]: ...
+
+    def after_draft(self, engine: "Engine", picks: dict[str, tuple[int, int]]) -> list[Event]:
+        """May remove picks (in place) before they are final."""
+        ...
 
 
 class NoEvents:
+    def start_week(self, engine: "Engine") -> list[Event]:
+        return []
+
     def on_week(self, engine: "Engine", spec: "WeekSpec", rng: random.Random) -> list[Event]:
+        return []
+
+    def training_factor(self, engine: "Engine", p: Player) -> float:
+        return 1.0
+
+    def banned(self, engine: "Engine", team: "Team") -> bool:
+        return False
+
+    def draft_pool(self, engine: "Engine", seniors: list[Player]) -> list[Player]:
+        return seniors
+
+    def after_draft(self, engine: "Engine", picks: dict[str, tuple[int, int]]) -> list[Event]:
         return []
 
 
@@ -315,13 +348,18 @@ def _map_scouting() -> "ScoutingModel":
     return MapScouting()
 
 
+def _season_events() -> "EventHook":
+    from .events import SeasonEvents       # events.py imports this module
+    return SeasonEvents()
+
+
 @dataclass
 class Hooks:
     recruits: list[RecruitSource] = field(default_factory=lambda: [AlumniReturn(), RandomRecruits()])
     scouting: ScoutingModel = field(default_factory=_map_scouting)
     opponent_ai: OpponentAI = field(default_factory=ScoutingReportAI)
     transfers: TransferMarket = field(default_factory=NoTransfers)
-    events: EventHook = field(default_factory=NoEvents)
+    events: EventHook = field(default_factory=_season_events)
     pro_career: ProCareerModel = field(default_factory=SimpleProCareer)
 
     def __post_init__(self) -> None:

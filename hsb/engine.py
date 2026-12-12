@@ -9,7 +9,7 @@ Each week runs in this order:
     1. training and body growth for every player in every school
     2. this week's games or calendar event (league round, tournament,
        draft, transfer window, recruiting, graduation)
-    3. special events hook
+    3. special events hook (events.py; open decisions settle before step 1)
     4. weekly recovery
     5. move the date forward (and roll over the school year after week 51)
 
@@ -168,6 +168,14 @@ class Engine:
         else:
             self.observation_hours.pop(player_id, None)
 
+    def choose_event(self, decision_id: str, option: str) -> list[Event]:
+        """Answer an open special-event decision (see events.py). Returns the news it makes."""
+        return self.hooks.events.choose(self, decision_id, option)
+
+    def set_event_options(self, **options: bool) -> None:
+        """Event settings, e.g. set_event_options(bullying=False) turns the bullying event off."""
+        self.hooks.events.set_options(**options)
+
     @staticmethod
     def _check_budget(total: float) -> None:
         if not 0 <= total <= COACH_HOURS_PER_WEEK:
@@ -236,6 +244,8 @@ class Engine:
         w, spec = self.world, self.spec
         report = WeekReport(w.year, w.week, spec.month, spec.phase, spec.label)
 
+        report.events += self.hooks.events.start_week(self)   # open decisions take their default
+
         # 1. training, scouting and growth
         scout = self.hooks.scouting
         one_week = bool(getattr(scout, "actions", None))     # map actions last one week
@@ -246,7 +256,7 @@ class Engine:
         for team in w.teams:
             days = self.training_factor(team)
             for p in team.roster:
-                d = days * player_factor(p) if team.is_user else days
+                d = days * player_factor(p) * self.hooks.events.training_factor(self, p) if team.is_user else days
                 if train_week(p, self._assignment(team, p), self.rng, days_factor=d) == "injury":
                     report.events.append(Event("injury", f"{p.name} 훈련 중 부상 ({p.injury_weeks}주)",
                                                team.id, p.id))
@@ -380,6 +390,10 @@ class Engine:
 
     def _tournament(self, key: str, report: WeekReport) -> None:
         field_ = self.qualifiers(key)
+        banned = [t for t in field_ if self.hooks.events.banned(self, t)]
+        field_ = [t for t in field_ if t not in banned]
+        for t in banned:
+            report.events.append(Event("banned", f"{t.name}: 출전정지로 {TOURNAMENTS[key]['name']} 불참", t.id))
         res = run_knockout(TOURNAMENTS[key]["name"], field_, self.world.day(0), self.play,
                            days_between_rounds=TOURNAMENT_DAYS_BETWEEN_ROUNDS)
         report.games += res.games
@@ -394,8 +408,10 @@ class Engine:
 
     # ------------------------------------------------------------ calendar events
     def _draft(self, report: WeekReport) -> None:
-        seniors = [p for t in self.world.teams for p in t.roster if p.grade == 3]
-        picks = run_draft(seniors, self.rng)
+        ev = self.hooks.events
+        seniors = ev.draft_pool(self, [p for t in self.world.teams for p in t.roster if p.grade == 3])
+        picks = run_draft(seniors, self.rng, getattr(ev, "draft_adjust", None))
+        report.events += ev.after_draft(self, picks)
         self.world.draft_results.update(picks)
         user_ids = {p.id for p in self.world.user_team.roster}
         for pid, (rnd, pick) in sorted(picks.items(), key=lambda kv: kv[1][1]):

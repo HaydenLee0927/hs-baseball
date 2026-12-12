@@ -56,6 +56,7 @@ Read the files in this order. Each one starts with a docstring explaining it.
 | `hsb/world.py` | Save-file state (`World`) and world creation (4 regions x 7 schools, 12 league games each) |
 | `hsb/engine.py` | **Start here if you build a UI.** The weekly loop and the manager's commands |
 | `hsb/hooks.py` | Extension points for systems still being designed (see below) |
+| `hsb/events.py` | Special events (특수 이벤트): triggers from team state, omens, the manager's choices and their delayed effects. All wording and numbers are in `hsb/data/events.json` |
 | `hsb/draft.py` | Fall draft for third-years |
 | `hsb/stats.py` | Season totals and league rates |
 | `hsb/serialize.py` | Engine objects to dicts/JSON, hiding the constitution unless asked |
@@ -128,7 +129,7 @@ and `pull_tendency` (spray hitters can raise contact further, pull hitters power
    same 10-hour coach budget, so they lower your training that week.
 2. The calendar event: weekend league round, national tournament, draft,
    transfer window, recruit commitments, or graduation.
-3. Special events hook.
+3. Special events hook (open decisions from last week take their default first).
 4. Weekly recovery.
 5. Date moves forward. After week 51: reputation update, pro seasons for drafted
    graduates, everyone moves up a grade, freshmen arrive.
@@ -144,8 +145,41 @@ Replace one by passing your own object in `Hooks(...)`.
 | `scouting` | ratings as ranges that narrow with more looks, plus trait hints; `scout_week` does nothing yet | the scouting notebook on the map |
 | `opponent_ai` | reads your lineup: careful vs power lineups, attack weak ones | smarter opponents |
 | `transfers` | nobody moves; `move_player()` already applies the 6-month ban and the under-30-player exception | the fall stove league |
-| `events` | none | discipline, slumps, school events |
+| `events` | `SeasonEvents` (see below) | more events: add them to `data/events.json` |
 | `pro_career` | one rough stat line per pro year | graduate tracking |
+
+## Special events (특수 이벤트)
+
+`hsb/events.py` runs the nine events of the design report for the user's school:
+최저학력 미달, 혹사·부상, 팀 내 괴롭힘, 팀 징계·재심, 회계 밖 찬조금, 거액 후원자,
+선수 빼가기, 해외 직행 제의, 진로 갈등. Plus follow-ups that only other events start
+(후원자의 부탁, 폭로, 감사 적발, 특혜 논란, 부상, 해임).
+
+- An event starts from team state, not dice: discipline (기강), support of school /
+  alumni / parents (지지도), each player's character (인성) and grades, fatigue and
+  arm health, tournament results, the draft board. Discipline drops with hard
+  training, a couple of low-character seniors, and losing.
+- Every event shows an omen first (news), then fires 1-4 weeks later only if the
+  state still holds, so resting a tired arm in time stops the injury event.
+- A big event is a decision: an `Event(kind="decision")` whose data lists the options.
+  Answer with `engine.choose_event(id, option)` (bridge: `choose`). Unanswered by the
+  next week, the event's `default` is taken. At most one big event per 4 weeks.
+- Choices come back later: covering up bullying leaves a weekly exposure risk and a
+  60% chance it comes out when he is drafted (pick withdrawn, school support
+  collapses). Taking off-book money can end in an audit and instant dismissal. Any
+  support group at 10 or below also dismisses the manager (`dismissed` in the view;
+  moving to another school is not built yet).
+- `engine.set_event_options(bullying=False)` (bridge: `event_config`) turns the
+  bullying event off.
+- All text, thresholds and effects are data. Each option's `effects` is a list of
+  ops (`suspend`, `support`, `risk`, `ban_nationals`, ...; full list in `EFFECTS`).
+  Names go in as `{player}`, `{senior}`, `{junior}`, `{rival}`, `{school}`, and the
+  particle after a name is fixed for you (`{player}가` gives 김민준이 / 박지호가).
+
+Seeds 1-8, three years each, the manager never answering: about 8 decisions a year
+(arm trouble 2.8, grades 2, poaching 1, off-book money 1, team discipline 0.8,
+bullying about once every two years; donors, overseas offers and draft dilemmas
+only show up for strong schools).
 
 `hsb/legends.py` has three invented example legend seeds only to exercise the hook.
 
