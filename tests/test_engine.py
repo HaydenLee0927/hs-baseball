@@ -76,6 +76,14 @@ def test_year_rollover(year_engine):
     assert w.graduates and all(g.year == w.start_year for g in w.graduates)
 
 
+def test_recruit_week_tells_the_user_how_many_freshmen(year_engine):
+    eng, reports = year_engine
+    commit = next(r for r in reports if r.label == "신입생 입학 확정")
+    news = [e for e in commit.events if e.kind == "recruit" and e.team_id == eng.world.user_team_id]
+    freshmen = sum(p.grade == 1 for p in eng.world.user_team.roster)
+    assert len(news) == 1 and news[0].text.startswith(f"신입생 {freshmen}명")
+
+
 def test_ratings_respect_caps():
     rng = random.Random(5)
     for _ in range(30):
