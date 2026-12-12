@@ -58,6 +58,7 @@ var scout_view
 var result_popup
 var save_popup
 var game_screen
+var ceremony_view
 var watch_games := true     # play our games on the in-game screen
 var busy := false
 var view_buttons := {}
@@ -324,6 +325,9 @@ func _build_ui() -> void:
 	save_popup = preload("res://save_popup.gd").new()
 	add_child(save_popup)
 	save_popup.build(self)
+	ceremony_view = preload("res://ceremony_view.gd").new()
+	add_child(ceremony_view)
+	ceremony_view.build(self)
 	game_screen = preload("res://game_screen.gd").new()
 	add_child(game_screen)
 	game_screen.build(self)
@@ -761,7 +765,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev.pressed and not ev.echo and ev.keycode == KEY_S and ev.ctrl_pressed:
 		save_popup.open()
 		get_viewport().set_input_as_handled()
-	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not busy:
+	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not busy:
 		_on_advance()
 		get_viewport().set_input_as_handled()
 
@@ -804,8 +808,7 @@ func _on_advance() -> void:
 	else:
 		reply = _advance()
 	busy = false
-	if not reply.is_empty() and (reply["box"].size() or reply["tournament"] != null):
-		result_popup.show_week(reply)
+	_show_week(reply)
 
 
 ## Skip quiet weeks: advance until a week with our game, news or a tournament (at most 12).
@@ -821,11 +824,21 @@ func _advance_to_next_game() -> void:
 			reply = _advance()
 		if reply.is_empty():
 			break
-		if reply["box"].size() or reply["news"].size() or reply["tournament"] != null:
-			if reply["box"].size() or reply["tournament"] != null:
-				result_popup.show_week(reply)
+		if reply["box"].size() or reply["news"].size() or reply["tournament"] != null or reply.get("ceremony") != null:
+			_show_week(reply)
 			break
 	busy = false
+
+
+## Games and tournament results in the week popup; draft day, graduation or
+## freshmen arrival on their own screen.
+func _show_week(reply: Dictionary) -> void:
+	if reply.is_empty():
+		return
+	if reply.get("ceremony") != null:
+		ceremony_view.open(reply["ceremony"])
+	elif reply["box"].size() or reply["tournament"] != null:
+		result_popup.show_week(reply)
 
 
 ## Advance one week, watching our games on the in-game screen.
@@ -914,7 +927,21 @@ func _run_automation() -> void:
 	if args.is_empty():
 		return
 	group = args.get("group", group)
+	if args.has("seed"):
+		state = _call({"cmd": "new", "seed": int(args["seed"])})["state"]
 	_render()
+	if args.has("ceremony"):   # --ceremony=draft|graduation|freshmen [--nth=N] [--shot-at=SEC]
+		var seen := 0
+		for i in 52 * 3:
+			var r := _advance()
+			var c = r.get("ceremony")
+			if c != null and c["kind"] == args["ceremony"]:
+				seen += 1
+				if seen >= int(args.get("nth", "1")):
+					_show_week(r)
+					break
+		get_tree().create_timer(float(args.get("shot-at", "0.5"))).timeout.connect(_shot.bind(args["shot"]))
+		return
 	if args.has("plan"):   # --plan=ROW:KEY, e.g. 2:pitch:slider, picks it as a click would
 		var parts: PackedStringArray = args["plan"].split(":", true, 1)
 		var p: Dictionary = _players()[int(parts[0])]

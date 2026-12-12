@@ -41,6 +41,7 @@ from .game import GameResult
 from .live import LiveWeek
 from .player import Player
 from .saves import SaveError, list_slots, load_slot, save_slot
+from .stats import batting_line, pitching_line
 from .training import DRILLS, Assignment
 
 # Loading a save draws new luck for the future, so reloading re-rolls results
@@ -57,8 +58,13 @@ def look(p: Player) -> dict:
     Face, skin and hair follow the family, so a graduate's younger brother or son
     looks related. The client maps each id to art/<style>/<part>/<id>.png.
     """
-    fam = zlib.crc32((p.family_id or p.id).encode())
-    own = zlib.crc32(p.id.encode())
+    return look_of(p.id, p.family_id)
+
+
+def look_of(player_id: str, family_id: str) -> dict:
+    """look() for anyone with an id and a family, graduates included."""
+    fam = zlib.crc32((family_id or player_id).encode())
+    own = zlib.crc32(player_id.encode())
     return {"skin": f"{fam % 3}{fam // 3 % 3}", "hair": f"{fam // 9 % 4}{fam // 36 % 3}",
             "eyes": str(own % 4), "mouth": str(own // 4 % 3), "cap": "0"}
 
@@ -169,6 +175,74 @@ def scout(engine: Engine) -> dict:
     return v
 
 
+def season_line(engine: Engine, player_id: str, is_pitcher: bool) -> str:
+    """This school year's line in a few words, for the year-end screens."""
+    t = engine.world.season_stats.get(player_id)
+    if not t:
+        return "올해 출전 기록 없음"
+    if is_pitcher and t.get("p_outs"):
+        x = pitching_line(t)
+        return f"{x['IP']:.0f}이닝 · 평균자책 {x['ERA']:.2f} · 9이닝당 삼진 {x['K9']:.1f}"
+    if t.get("ab"):
+        x = batting_line(t)
+        return f"타율 {x['AVG']:.3f} · 홈런 {x['HR']:.0f} · 출루율 {x['OBP']:.3f}".replace("0.", ".")
+    return "올해 출전 기록 없음"
+
+
+def ceremony(engine: Engine, report) -> dict | None:
+    """The user's school on draft day, at graduation, or as freshmen arrive.
+
+    Freshmen arrive when the week rolled the school year over (March).
+    Legends are tagged only with the beginner toggle, as on the scouting map.
+    """
+    w, uid = engine.world, engine.world.user_team_id
+    if w.year != report.year:
+        family = {g.family_id: g for g in w.graduates}   # later graduates win: the latest relative
+        marked = getattr(getattr(engine.hooks.scouting, "config", None), "mark_legends", False)
+        rows = []
+        for p in w.user_team.roster:
+            if p.grade != 1:
+                continue
+            g = family.get(p.family_id) if p.origin in ("sibling", "son") else None
+            rows.append({"name": p.name, "position": p.position, "throws": p.throws, "bats": p.bats,
+                         "is_pitcher": p.is_pitcher, "overall": round(p.overall(), 1), "look": look(p),
+                         "origin": p.origin, "legend": bool(marked and p.legend_id),
+                         "relative": None if g is None else {
+                             "name": g.name, "year": g.year, "kind": p.origin,
+                             "drafted": g.draft_round is not None}})
+        rows.sort(key=lambda r: (r["relative"] is None, r["origin"] != "scouted", -r["overall"]))
+        return {"kind": "freshmen", "year": w.year, "players": rows}
+    event = CALENDAR[report.week].event
+    if event == "draft":
+        seniors = [p for p in w.user_team.roster if p.grade == 3]
+        rows = []
+        for p in seniors:
+            rnd, pick = w.draft_results.get(p.id, (None, None))
+            rows.append({"name": p.name, "position": p.position, "is_pitcher": p.is_pitcher,
+                         "overall": round(p.overall(), 1), "look": look(p),
+                         "round": rnd, "pick": pick, "season": season_line(engine, p.id, p.is_pitcher)})
+        rows.sort(key=lambda r: (r["pick"] is None, r["pick"] or 0, -r["overall"]))
+        first = min(w.draft_results.items(), key=lambda kv: kv[1][1], default=None)
+        top = None
+        if first is not None:
+            p = w.player(first[0])
+            top = {"name": p.name, "school": w.team(p.school_id).name, "position": p.position}
+        return {"kind": "draft", "year": w.year, "total": len(w.draft_results), "top": top, "players": rows}
+    if event == "graduation":
+        rows = []
+        for g in w.graduates:
+            if g.school_id != uid or g.year != report.year:
+                continue
+            is_pitcher = g.position == "P"
+            rows.append({"name": g.name, "position": g.position, "overall": round(g.overall, 1),
+                         "look": look_of(g.player_id, g.family_id),
+                         "round": g.draft_round, "pick": g.draft_pick,
+                         "season": season_line(engine, g.player_id, is_pitcher)})
+        rows.sort(key=lambda r: (r["pick"] is None, r["pick"] or 0, -r["overall"]))
+        return {"kind": "graduation", "year": w.year, "players": rows}
+    return None
+
+
 class Session:
     """The engine being played plus how it is saved."""
 
@@ -218,6 +292,7 @@ def week_reply(session: Session, report) -> dict:
                 "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
     return {"label": report.label, "games": games, "news": news, "tournament": tour,
             "box": [box_score(g, uid) for g in user_games],
+            "ceremony": ceremony(engine, report),
             "state": {**state(engine), "ironman": session.ironman}}
 
 
