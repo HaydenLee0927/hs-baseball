@@ -7,6 +7,9 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "assign", "player_id": "p1a2b", "focus": "pitch", "pitch": "slider"}
     {"cmd": "advance"}         -> games, box scores, news, tournament, new state
     {"cmd": "schedule"}        -> the 52-week calendar
+    {"cmd": "scout"}           -> map scouting screen data (scouting.MapScouting.view)
+    {"cmd": "scout_plan", "actions": [{"kind": "school", "id": "m03"}, ...]}  -> this week's trips
+    {"cmd": "scout_config", "mark_legends": true}   -> beginner toggle, cap display
     {"cmd": "quit"}
 
 Every reply is {"ok": true, ...} or {"ok": false, "error": "..."}.
@@ -20,7 +23,7 @@ import sys
 import zlib
 
 from .calendar import CALENDAR, TOURNAMENTS
-from .engine import Engine
+from .engine import COACH_HOURS_PER_WEEK, Engine
 from .game import GameResult
 from .player import Player
 from .training import DRILLS, Assignment
@@ -119,12 +122,34 @@ def state(engine: Engine) -> dict:
     }
 
 
+def scout(engine: Engine) -> dict:
+    sc = engine.hooks.scouting
+    v = sc.view(engine)
+    for d in v["prospects"]:
+        if d["stage"] == "confirmed":
+            d["look"] = look(sc.prospect(d["id"]).player)
+    planned = sc.plan(engine, sc.actions)
+    v["hours"] = {"budget": COACH_HOURS_PER_WEEK, "planned": planned,
+                  "observation": sum(engine.observation_hours.values()),
+                  "reserved": engine.reserved_hours()}
+    v["phase"], v["label"], v["region"] = engine.spec.phase, engine.spec.label, engine.world.user_team.region
+    return v
+
+
 def handle(engine: Engine, msg: dict) -> dict:
     cmd = msg.get("cmd")
     if cmd == "state":
         return state(engine)
     if cmd == "schedule":
         return {"weeks": schedule(), "tournaments": {k: v["name"] for k, v in TOURNAMENTS.items()}}
+    if cmd == "scout":
+        return scout(engine)
+    if cmd == "scout_plan":
+        engine.set_scout_actions(msg.get("actions", []))
+        return scout(engine)
+    if cmd == "scout_config":
+        engine.hooks.scouting.set_config(**{k: v for k, v in msg.items() if k != "cmd"})
+        return scout(engine)
     if cmd == "assign":
         engine.set_assignment(msg["player_id"], Assignment(
             msg["focus"], msg.get("intensity", "normal"), msg.get("pitch")))

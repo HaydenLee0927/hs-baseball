@@ -51,7 +51,9 @@ class PitchingPlan:
 
 def auto_plan(team: "Team") -> PitchingPlan:
     """What a sensible head coach would set: best three start, the rest relieve."""
-    arms = sorted((p for p in team.roster if p.is_pitcher), key=lambda p: -p.pitching_rating())
+    # A pitcher promised a starting spot (scouting) goes into the rotation.
+    arms = sorted((p for p in team.roster if p.is_pitcher),
+                  key=lambda p: (p.id not in team.promised, -p.pitching_rating()))
     plan = PitchingPlan()
     for i, p in enumerate(arms):
         role = "starter" if i < 3 else "closer" if i == 3 else "setup" if i == 4 else "long"

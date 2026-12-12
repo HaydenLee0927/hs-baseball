@@ -91,6 +91,7 @@ class LegendSeed:
     window: int = 3                 # window length in years
     con: dict[str, float | str] = field(default_factory=dict)   # constitution overrides
     values: str = "playing_time"    # what he cares about when picking a school
+    elite: bool = False             # the one 특급 of his class (more buzz, higher ceiling)
 
 
 class LegendSeedSource:
@@ -309,12 +310,22 @@ class SimpleProCareer:
 
 
 # ================================================================ bundle
+def _map_scouting() -> "ScoutingModel":
+    from .scouting import MapScouting      # scouting.py imports this module
+    return MapScouting()
+
+
 @dataclass
 class Hooks:
-    recruits: list[RecruitSource] = field(
-        default_factory=lambda: [LegendSeedSource([]), AlumniReturn(), RandomRecruits()])
-    scouting: ScoutingModel = field(default_factory=RangeScouting)
+    recruits: list[RecruitSource] = field(default_factory=lambda: [AlumniReturn(), RandomRecruits()])
+    scouting: ScoutingModel = field(default_factory=_map_scouting)
     opponent_ai: OpponentAI = field(default_factory=ScoutingReportAI)
     transfers: TransferMarket = field(default_factory=NoTransfers)
     events: EventHook = field(default_factory=NoEvents)
     pro_career: ProCareerModel = field(default_factory=SimpleProCareer)
+
+    def __post_init__(self) -> None:
+        # Map scouting also decides where its prospects enroll: it runs first,
+        # before alumni returns and the random fill.
+        if hasattr(self.scouting, "recruits") and self.scouting not in self.recruits:
+            self.recruits.insert(0, self.scouting)   # type: ignore[arg-type]

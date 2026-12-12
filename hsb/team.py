@@ -23,6 +23,7 @@ class Team:
     policy: TrainingPolicy = field(default_factory=AdaptiveCoach)
     is_user: bool = False
     staff_plan: "PitchingPlan | None" = None   # None: head coach uses staff.auto_plan
+    promised: tuple[str, ...] = ()          # player ids promised a starting spot (scouting)
 
     def healthy(self) -> list[Player]:
         return [p for p in self.roster if p.available]
@@ -30,8 +31,9 @@ class Team:
     def lineup(self) -> list[Player]:
         """Best nine healthy hitters. Pitchers fill in if short."""
         healthy = self.healthy()
+        # Promised starters play first, even over a better senior.
         hitters = sorted((p for p in healthy if not p.is_pitcher),
-                         key=Player.hitting_rating, reverse=True)[:9]
+                         key=lambda p: (p.id in self.promised, p.hitting_rating()), reverse=True)[:9]
         if len(hitters) < 9:
             extra = sorted((p for p in healthy if p.is_pitcher and p not in hitters),
                            key=Player.hitting_rating, reverse=True)
