@@ -40,6 +40,12 @@ class Team:
     is_user: bool = False
     staff_plan: "PitchingPlan | None" = None   # None: head coach uses staff.auto_plan
     promised: tuple[str, ...] = ()          # player ids promised a starting spot (scouting)
+    league_group: str = ""                  # weekend-league group (조); "" = the whole region
+
+    @property
+    def group(self) -> str:
+        """The weekend-league table this school plays in."""
+        return self.league_group or self.region
 
     def healthy(self) -> list[Player]:
         return [p for p in self.roster if p.available]

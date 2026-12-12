@@ -135,8 +135,9 @@ class TransferMarket:
         n = self.interviews.get(p.id, 0)
         width = max(0.12, 0.6 / (1 + 1.5 * n))
         noise = random.Random(zlib.crc32(f"{p.id}:{n}:{engine.world.year}".encode()))
-        c = d + noise.uniform(-width / 2, width / 2)
-        return max(0, round(100 * (c - width / 2))), min(100, round(100 * (c + width / 2)))
+        lo = d + noise.uniform(-width / 2, width / 2) - width / 2
+        lo = max(0.0, min(1.0 - width, lo))     # slid inside 0-100: same width, still holds d
+        return round(100 * lo), round(100 * (lo + width))
 
     def appeal(self, engine: "Engine", p: Player, team: "Team", promises: list[str],
                interviews: int, current: bool) -> float:
@@ -307,18 +308,32 @@ class TransferMarket:
         teams = sorted((t for t in w.teams if not t.is_user and t.reputation >= 0.4),
                        key=lambda t: -t.reputation)
         national = {t.id for t in teams[:4]}
+        # Everyone worth a call this week, scored once (a country of ~3,800 players).
+        young = [(o, p, p.overall()) for o in w.teams for p in o.roster if p.grade < 3]
+        young = [(o, p, ov) for o, p, ov in young if ov >= 30]
+        wish: dict[str, float] = {}
         for t in teams:
             budget = 2 + (t.reputation >= 0.55) + (t.reputation >= 0.75)
             if self.ai_used.get(t.id, 0) >= budget or rng.random() > 0.7:
                 continue
-            pool = [p for o in w.teams if o is not t for p in o.roster
-                    if p.grade < 3 and (o.region == t.region or t.id in national)
-                    and p.overall() >= 30 and would_start(p, t)
-                    and self.cases.get(p.id, Case("", "")).result is None
-                    and t.id not in self.cases.get(p.id, Case("", "")).offers]
+            bar = start_bar(t)
+            pool = []
+            for o, p, ov in young:
+                if o is t or (o.region != t.region and t.id not in national):
+                    continue
+                if not clears(p, bar):
+                    continue
+                c = self.cases.get(p.id)
+                if c is not None and (c.result is not None or t.id in c.offers):
+                    continue
+                pool.append((p, ov))
             if not pool:
                 continue
-            weights = [(p.overall() / 45) ** 2 * (0.1 + self.desire(engine, p)) ** 2 for p in pool]
+            for p, _ in pool:
+                if p.id not in wish:
+                    wish[p.id] = self.desire(engine, p)
+            weights = [(ov / 45) ** 2 * (0.1 + wish[p.id]) ** 2 for p, ov in pool]
+            pool = [p for p, _ in pool]
             p = rng.choices(pool, weights=weights)[0]
             self.ai_used[t.id] = self.ai_used.get(t.id, 0) + 1
             c = self._case(p)
@@ -482,6 +497,25 @@ def would_start(p: Player, team: "Team") -> bool:
         better = sum(1 for q in stay if q.is_pitcher and q.pitching_rating() > p.pitching_rating())
         return better < 3                    # one of the top three arms
     return not any(q.position == p.position and q.hitting_rating() > p.hitting_rating() for q in stay)
+
+
+def start_bar(team: "Team") -> dict[str, float]:
+    """What it takes to start for this school next year: the third-best staying
+    arm, and the best staying hitter at each position (would_start, precomputed)."""
+    stay = [q for q in team.roster if q.grade < 3]
+    arms = sorted((q.pitching_rating() for q in stay if q.is_pitcher), reverse=True)
+    bar = {"P": arms[2] if len(arms) >= 3 else float("-inf")}
+    for q in stay:
+        if not q.is_pitcher:
+            bar[q.position] = max(bar.get(q.position, float("-inf")), q.hitting_rating())
+    return bar
+
+
+def clears(p: Player, bar: dict[str, float]) -> bool:
+    """would_start for a player from another school, against start_bar."""
+    if p.is_pitcher:
+        return p.pitching_rating() > bar["P"]
+    return p.hitting_rating() > bar.get(p.position, float("-inf"))
 
 
 def spring_weeks_lost(engine: "Engine", to_team: "Team") -> int:

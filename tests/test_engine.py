@@ -324,7 +324,7 @@ def test_observation_reveals_traits_and_costs_training():
 
 def test_national_draft_board():
     """110 picks like the 2027 KBO draft: mostly high-schoolers, some college
-    players and returnees; this world's seniors are a share of them."""
+    players and returnees."""
     from collections import Counter
     from hsb.draft import PICKS, CollegePlayer, go_to_college, run_draft
     eng = Engine.new(seed=4)
@@ -339,7 +339,7 @@ def test_national_draft_board():
     assert board[0]["player_id"] == "alum" and picks["alum"] == (1, 1)
     ours = {p.id for p in seniors}
     assert set(picks) - {"alum"} <= ours
-    assert 10 <= len(picks) <= 45                 # this world is 28 of 102 schools
+    assert 70 <= len(picks) <= 100                # the world is the whole country (102 schools)
     assert sum(x["position"] == "P" for x in board) >= 40
     gone = go_to_college(seniors, picks, w.year, random.Random(2))
     assert gone and all(c.draft_year in (w.year + 2, w.year + 4) for c in gone)

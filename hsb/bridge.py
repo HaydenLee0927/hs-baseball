@@ -105,13 +105,13 @@ def player_row(engine: Engine, p: Player) -> dict:
 
 
 def standings(engine: Engine) -> dict:
-    """User region's table for each weekend league, best first."""
+    """User group's table for each weekend league, best first."""
     w = engine.world
-    region = w.user_team.region
-    ids = [t.id for t in w.region_teams(region)]
+    group = w.user_team.group
+    ids = [t.id for t in w.group_teams(group)]
     out = {}
-    for league, by_region in w.standings.items():
-        table = by_region.get(region)
+    for league, by_group in w.standings.items():
+        table = by_group.get(group)
         if table is None:
             continue
         rows = []
@@ -166,7 +166,7 @@ def season_results(engine: Engine) -> dict:
 def state(engine: Engine) -> dict:
     w, spec, team = engine.world, engine.spec, engine.world.user_team
     return {
-        "school": team.name, "region": team.region,
+        "school": team.name, "region": team.region, "group": team.group,
         "year": w.year, "week": w.week, "month": spec.month, "label": spec.label,
         "drills": {k: d.label for k, d in DRILLS.items()},
         "pitcher_drills": PITCHER_DRILLS, "hitter_drills": HITTER_DRILLS,

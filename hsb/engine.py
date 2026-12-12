@@ -372,10 +372,10 @@ class Engine:
         first = next(s.week for s in CALENDAR if s.event == league)
         idx = spec.week - first
         day = self.world.day(LEAGUE_DAY)
-        for region, rounds in self.world.league_rounds.items():
+        for group, rounds in self.world.league_rounds.items():
             if idx >= len(rounds):
                 continue
-            table = self.world.standings[league][region]
+            table = self.world.standings[league][group]
             for home, away in rounds[idx]:
                 g = self.play(home, away, day, allow_tie=True)
                 table.add(g)
@@ -397,19 +397,19 @@ class Engine:
             n_rounds = max(rounds.values(), default=0)
             qf = [w.team(tid) for tid, r in sorted(rounds.items(), key=lambda kv: -kv[1])
                   if r >= n_rounds - 2]
-            rest = [x for x in self._league_qualifiers("league2", t["per_region"]) if x not in qf]
+            rest = [x for x in self._league_qualifiers("league2", t["per_group"]) if x not in qf]
             return qf + rest
-        return self._league_qualifiers(t["qualify"], t["per_region"])
+        return self._league_qualifiers(t["qualify"], t["per_group"])
 
-    def _league_qualifiers(self, league: str, per_region: int) -> list[Team]:
+    def _league_qualifiers(self, league: str, per_group: int) -> list[Team]:
         w = self.world
         table = w.standings[league]
-        by_rank: list[list[tuple[float, Team]]] = [[] for _ in range(per_region)]
-        for region, standings in table.items():
-            ids = standings.order([x.id for x in w.region_teams(region)])
-            for rank, tid in enumerate(ids[:per_region]):
+        by_rank: list[list[tuple[float, Team]]] = [[] for _ in range(per_group)]
+        for group, standings in table.items():
+            ids = standings.order([x.id for x in w.group_teams(group)])
+            for rank, tid in enumerate(ids[:per_group]):
                 by_rank[rank].append((standings.records[tid].pct, w.team(tid)))
-        # Region winners seeded first, then runners-up, and so on.
+        # Group winners seeded first, then runners-up, and so on.
         return [team for tier in by_rank for _, team in sorted(tier, key=lambda x: -x[0])]
 
     def _tournament(self, key: str, report: WeekReport) -> None:
@@ -532,15 +532,15 @@ class Engine:
 
     def _start_year(self) -> None:
         w = self.world
-        regions = sorted({t.region for t in w.teams})
+        groups = sorted({t.group for t in w.teams})
         w.league_rounds = {}
         w.standings = {"league1": {}, "league2": {}}
-        for region in regions:
-            teams = w.region_teams(region)
+        for group in groups:
+            teams = w.group_teams(group)
             self.rng.shuffle(teams)
-            w.league_rounds[region] = round_robin_rounds(teams)
+            w.league_rounds[group] = round_robin_rounds(teams)
             for league in ("league1", "league2"):
-                w.standings[league][region] = Standings()
+                w.standings[league][group] = Standings()
 
     def _update_reputation(self) -> None:
         """Reputation drifts toward this year's results. It sets recruit quality."""
@@ -549,11 +549,13 @@ class Engine:
         for h in w.history:
             if h["year"] != w.year:
                 continue
+            # Counted from the end: the last four rounds matter, however big the field.
+            skip = max(h["rounds"].values(), default=0) - 5
             for tid, r in h["rounds"].items():
-                best_rounds[tid] = max(best_rounds.get(tid, 0), r)
+                best_rounds[tid] = max(best_rounds.get(tid, 0), r - max(0, skip))
         for t in w.teams:
-            pcts = [w.standings[lg][t.region].records.get(t.id) for lg in ("league1", "league2")]
+            pcts = [w.standings[lg][t.group].records.get(t.id) for lg in ("league1", "league2")]
             league = sum(r.pct for r in pcts if r) / 2
-            tourney = min(1.0, best_rounds.get(t.id, 0) / 4)
+            tourney = min(1.0, max(0, best_rounds.get(t.id, 0)) / 4)
             perf = 0.5 * league + 0.5 * tourney
             t.reputation = max(0.02, min(0.98, t.reputation + 0.2 * (perf - t.reputation)))

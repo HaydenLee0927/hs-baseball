@@ -465,7 +465,7 @@ class SeasonEvents:
         hard = sum(engine._assignment(team, p).intensity == "hard" for p in team.roster) / len(team.roster)
         chars = sorted(character(p) for p in team.roster if p.grade >= 2) or [50.0]
         worst = sum(chars[:2]) / len(chars[:2])
-        recs = [t.records[team.id] for t in (engine.world.standings.get(lg, {}).get(team.region)
+        recs = [t.records[team.id] for t in (engine.world.standings.get(lg, {}).get(team.group)
                                               for lg in ("league1", "league2")) if t and team.id in t.records]
         played = sum(r.w + r.l + r.t for r in recs)
         losing = played >= 3 and sum(r.w + 0.5 * r.t for r in recs) / played < 0.4

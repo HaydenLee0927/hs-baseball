@@ -34,15 +34,15 @@ class WeekSpec:
 
 # Named tournaments (invented names). qualify:
 #   "reputation"  the best `size` schools by reputation (spring invitational)
-#   "league1"/"league2"  top `per_region` of that weekend-league half
-#   "mixed"       quarterfinalists of `from` plus top `per_region` of league2
+#   "league1"/"league2"  top `per_group` of each weekend-league group (조) of that half
+#   "mixed"       quarterfinalists of `from` plus top `per_group` of league2
 #   "all"         every school
 TOURNAMENTS = {
-    "saebom": {"name": "새봄배 전국고교야구대회", "qualify": "reputation", "size": 16},
-    "cheongun": {"name": "청운기 전국고교야구대회", "qualify": "league1", "per_region": 4},
-    "baekrok": {"name": "백록기 전국고교야구대회", "qualify": "league2", "per_region": 4},
-    "nuri": {"name": "누리배 전국고교야구대회", "qualify": "mixed", "from": "saebom", "per_region": 2},
-    "mugung": {"name": "무궁기 전국고교야구대회", "qualify": "all", "per_region": 0},
+    "saebom": {"name": "새봄배 전국고교야구대회", "qualify": "reputation", "size": 32},
+    "cheongun": {"name": "청운기 전국고교야구대회", "qualify": "league1", "per_group": 3},
+    "baekrok": {"name": "백록기 전국고교야구대회", "qualify": "league2", "per_group": 3},
+    "nuri": {"name": "누리배 전국고교야구대회", "qualify": "mixed", "from": "saebom", "per_group": 2},
+    "mugung": {"name": "무궁기 전국고교야구대회", "qualify": "all", "per_group": 0},
 }
 
 

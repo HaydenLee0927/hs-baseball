@@ -53,7 +53,7 @@ Read the files in this order. Each one starts with a docstring explaining it.
 | `hsb/staff.py` | Pitcher roles, the manager's pitching plan (rotation, bullpen order, pitch targets, guidelines) and how the head coach applies it |
 | `hsb/competitions.py` | Round-robin schedule, standings, seeded knockout bracket |
 | `hsb/calendar.py` | The 52-week school year (March to February) on the 2026 rhythm: two weekend-league halves, five national tournaments (invented names), draft, stove league |
-| `hsb/world.py` | Save-file state (`World`) and world creation (4 regions x 7 schools, 12 league games each) |
+| `hsb/world.py` | Save-file state (`World`) and world creation (102 schools in 4 regions, 14 weekend-league groups of 6-8, the real 2026 count) |
 | `hsb/engine.py` | **Start here if you build a UI.** The weekly loop and the manager's commands |
 | `hsb/hooks.py` | Extension points for systems still being designed (see below) |
 | `hsb/events.py` | Special events (특수 이벤트): triggers from team state, omens, the manager's choices and their delayed effects. All wording and numbers are in `hsb/data/events.json` |
@@ -158,14 +158,13 @@ top, about 40% of them pitchers.
 
 The draft (`hsb/draft.py`) is the 2027 KBO draft's shape: 110 picks (10 clubs x
 11 rounds); 87 high-schoolers, 22 college players (4 early) and 1 other from
-1,280 applicants. This world follows 28 of the 102 weekend-league schools, so
-the board is filled with seniors from schools off the map, college players and
-returnees, as names and values only. 70% of seniors apply. Undrafted applicants
-of this world play in college at 45% and come back to the draft after two
-(early, 12%) or four years. Pitchers get a pro-value premium so that about 62
-of 110 picks are arms. Seeds 1, 2, 6, years 5-6: 84 high school, 21 college,
-3 early, 2 other, 64 pitchers; about 21 of this world's seniors and 9 of its
-college graduates a year.
+1,280 applicants. The world has all 102 weekend-league schools, so the board is
+made of this world's own seniors and college players (a few returnees are
+added as names only). 70% of seniors apply. Undrafted applicants play in
+college at 45% and come back to the draft after two (early, 12%) or four
+years. Pitchers get a pro-value premium so that about 62 of 110 picks are
+arms. Seeds 1-3, years 5-6: 84 high school, 23 college, 2.5 early, 0.3 other,
+63 pitchers.
 
 ## Transfer market (스토브리그)
 
@@ -194,9 +193,9 @@ The ban: 26 weeks unless the new school has fewer than
 `rules.SMALL_ROSTER_EXCEPTION` players. Moving in the first window week costs
 about 4 weeks of next season, in the last about 10, and players count that.
 Talks share the weekly 10 coach hours with training and scouting
-(`Engine.set_transfer_actions`). Seeds 1-6, no user actions: about 5
-transfers a year in this world and a call for one of the user's players
-every other year (the starting school is small, so few of its players would
+(`Engine.set_transfer_actions`). In the 102-school world, no user actions:
+about 16 transfers a year nationally and about 0.8 calls a year for one of
+the user's players (the starting school is small, so few of its players would
 start at a powerhouse). When an unhappy player is called, ignoring it loses
 him about 5 times in 6; a promise that fits his values keeps him.
 

@@ -29,11 +29,11 @@ NATIONAL_SCHOOLS = 102      # 2026 weekend league
 APPLY_SHARE = 0.7           # seniors who apply (891 applicants from 102 schools of ~13 a grade)
 COLLEGE_SHARE = 0.45        # undrafted applicants who keep playing in college
 EARLY_SHARE = 0.12          # of them, back after two years (43 early of 369 college applicants)
-COLLEGE_GROWTH = 2.0        # mean pro-value gain from college years (tuned: about 22 college picks)
+COLLEGE_GROWTH = -1.0       # mean pro-value gain from college years (tuned: about 22 college picks)
 OTHERS = 20                 # overseas returnees, independent leagues: applicants a year
 # Pro clubs take arms first: 62 of the 110 picks in 2027 were pitchers. Pitching
 # and hitting ratings are on different scales, so this lifts pitchers to that share.
-PITCHER_PREMIUM = 17.0
+PITCHER_PREMIUM = 15.0
 # Expected share of a world's seniors drafted out of high school (87 of 891 applicants).
 DRAFT_SHARE = APPLY_SHARE * 87 / 891
 KIND_KO = {"hs": "고졸", "college": "대졸", "early": "얼리", "other": "해외·독립"}
@@ -110,7 +110,7 @@ def run_draft(seniors: list[Player], rng: random.Random, adjust: dict[str, float
     # Overseas returnees and independent leaguers: a few are ready now.
     top = sorted(hs_values)[-PICKS:] or [0.0]
     for _ in range(OTHERS):
-        pool.append({"value": rng.choice(top) - abs(rng.gauss(22, 8)), "name": random_name(rng),
+        pool.append({"value": rng.choice(top) - abs(rng.gauss(20, 8)), "name": random_name(rng),
                      "school": rng.choice(["독립리그", "해외 복귀", "해외 복귀"]), "kind": "other",
                      "position": rng.choice(["P", "P", "C", "SS", "CF", "1B"])})
     pool.sort(key=lambda x: -x["value"])
