@@ -14,6 +14,11 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "save", "slot": "1"}
     {"cmd": "load", "slot": "1"}
     {"cmd": "new", "ironman": false, "seed": null}
+    {"cmd": "advance", "live": true, "stops": true}
+                               -> plays the week with the user's games watched: replies
+                                  {"live": true, "events": [...], "decision": {...}} at each
+                                  key moment, else the normal advance reply plus "events"
+    {"cmd": "decide", "choice": "bunt"}   -> answer the pending decision, same replies
     {"cmd": "manager_options"} -> stats and backgrounds for making the manager (origins)
     {"cmd": "offers", "seed": null, "manager": {"name": "", "background": "pro", "points": {...}}}
                                -> the job offers from this world's schools, and the seed used
@@ -40,6 +45,7 @@ from .calendar import CALENDAR, TOURNAMENTS
 from .engine import COACH_HOURS_PER_WEEK, Engine
 from . import origins
 from .game import GameResult
+from .live import LiveWeek
 from .player import Player
 from .saves import SaveError, list_slots, load_slot, save_slot
 from .training import DRILLS, Assignment
@@ -184,6 +190,8 @@ class Session:
 
     def __init__(self, saves_dir: str, seed: int | None = None, ironman: bool = False):
         self.saves_dir = saves_dir
+        self.live: LiveWeek | None = None   # a week being watched, paused at a decision
+        self.goal_before: str | None = None  # first-goal state before this week, for its news line
         self.new_game(seed, ironman)
 
     def new_game(self, seed: int | None, ironman: bool, manager: dict | None = None,
@@ -217,9 +225,48 @@ class Session:
             engine.rng.seed(random.SystemRandom().randrange(2**62))
 
 
+def week_reply(session: Session, report) -> dict:
+    session.autosave()   # saves only happen between weeks
+    engine = session.engine
+    uid = engine.world.user_team_id
+    user_games = report.user_games(uid)
+    games = [f"{g.away_name} {g.away_runs} : {g.home_runs} {g.home_name}" for g in user_games]
+    news = [e.text for e in report.events if e.team_id in (None, uid)]
+    goal = origins.goal_status(engine)
+    if goal and goal["state"] != session.goal_before:
+        news.append(f"첫 목표 {'달성' if goal['state'] == 'done' else '실패'}: {goal['text']}")
+    tour = None
+    if report.tournament is not None:
+        t = report.tournament
+        tour = {"name": t.name, "champion": t.champion.name,
+                "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
+    return {"label": report.label, "games": games, "news": news, "tournament": tour,
+            "box": [box_score(g, uid) for g in user_games],
+            "state": {**state(engine), "ironman": session.ironman}}
+
+
+def live_reply(session: Session) -> dict:
+    live = session.live
+    kind, payload = live.wait()
+    events = live.watcher.take()
+    if kind == "decision":
+        return {"live": True, "events": events, "decision": payload}
+    session.live = None
+    return {**week_reply(session, payload), "live": False, "events": events}
+
+
 def handle(session: Session, msg: dict) -> dict:
     engine = session.engine
     cmd = msg.get("cmd")
+    if session.live is not None:              # a watched game is paused at a decision
+        if cmd != "decide":
+            raise ValueError("경기 중입니다. 먼저 작전을 정하세요.")
+        session.live.answer(msg.get("choice"))
+        return live_reply(session)
+    if cmd == "advance" and msg.get("live"):
+        session.goal_before = (origins.goal_status(engine) or {}).get("state")
+        session.live = LiveWeek(engine, stops=msg.get("stops", True))
+        return live_reply(session)
     if cmd == "state":
         return {**state(engine), "ironman": session.ironman}
     if cmd == "schedule":
@@ -258,24 +305,8 @@ def handle(session: Session, msg: dict) -> dict:
             msg["focus"], msg.get("intensity", "normal"), msg.get("pitch")))
         return {}
     if cmd == "advance":
-        goal_before = (origins.goal_status(engine) or {}).get("state")
-        report = engine.advance_week()
-        session.autosave()   # saves only happen between weeks
-        uid = engine.world.user_team_id
-        user_games = report.user_games(uid)
-        games = [f"{g.away_name} {g.away_runs} : {g.home_runs} {g.home_name}" for g in user_games]
-        news = [e.text for e in report.events if e.team_id in (None, uid)]
-        goal = origins.goal_status(engine)
-        if goal and goal["state"] != goal_before:
-            news.append(f"첫 목표 {'달성' if goal['state'] == 'done' else '실패'}: {goal['text']}")
-        tour = None
-        if report.tournament is not None:
-            t = report.tournament
-            tour = {"name": t.name, "champion": t.champion.name,
-                    "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
-        return {"label": report.label, "games": games, "news": news, "tournament": tour,
-                "box": [box_score(g, uid) for g in user_games],
-                "state": {**state(engine), "ironman": session.ironman}}
+        session.goal_before = (origins.goal_status(engine) or {}).get("state")
+        return week_reply(session, engine.advance_week())
     raise ValueError(f"unknown command {cmd!r}")
 
 

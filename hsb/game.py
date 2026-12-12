@@ -93,12 +93,36 @@ class GameResult:
         return f"{self.away_name} {self.away_runs} - {self.home_runs} {self.home_name}{extra}{tag}"
 
 
+# ---------------------------------------------------------------- live view
+class GameObserver:
+    """Optional watcher for one game, used by the UI's in-game screen.
+
+    event() gets every play as a plain dict. decide() is asked before each
+    plate appearance with the situation and the legal choices; returning None
+    keeps the head coach's default. The observer never touches the RNG, so a
+    game it only watches plays out exactly as an unwatched one.
+    """
+
+    def event(self, e: dict) -> None: ...
+
+    def decide(self, situation: dict) -> str | None:
+        return None
+
+
+def _who(p: Player | None) -> dict | None:
+    if p is None:
+        return None
+    return {"id": p.id, "name": p.name, "throws": p.throws, "bats": p.bats,
+            "arm_slot": p.arm_slot, "position": p.position}
+
+
 # ---------------------------------------------------------------- one side
 class _Side:
     """Per-team state during a game."""
 
-    def __init__(self, team: Team, day: int, approach: str, league: bool):
+    def __init__(self, team: Team, day: int, approach: str, league: bool, is_home: bool = False):
         self.team = team
+        self.is_home = is_home
         self.day = day
         self.plan = team.staff_plan or staff.auto_plan(team)
         self.approach = approach            # how this side pitches when on defense
@@ -132,6 +156,10 @@ class _Side:
 
     def bat_line(self, p: Player) -> BatLine:
         return self.bat.setdefault(p.id, BatLine(p.id, p.name))
+
+    def relievers(self) -> list[Player]:
+        """Pitchers who may still enter this game (legal today, not used yet)."""
+        return [p for p in self.team.pitchers_for(self.day) if p.id not in self.pitchers]
 
     def maybe_change_pitcher(self, inning: int, lead: int) -> None:
         """Head coach follows the plan: pull at the pitch target, after too many
@@ -234,9 +262,22 @@ def _advance(bases: list[Player | None], outcome: str, batter: Player,
 
 
 # ---------------------------------------------------------------- half inning
+def bunt_success_chance(batter: Player) -> float:
+    return min(0.9, 0.55 + batter.contact / 250)
+
+
 def _half_inning(bat: _Side, field_: _Side, inning: int, rng: random.Random,
-                 walkoff_over: int | None) -> None:
+                 walkoff_over: int | None, obs: GameObserver | None = None) -> None:
     """Play one half inning. walkoff_over: stop as soon as bat.runs exceeds it."""
+    half = "bottom" if bat.is_home else "top"
+
+    def score() -> list[int]:   # [away, home]
+        return [field_.runs, bat.runs] if bat.is_home else [bat.runs, field_.runs]
+
+    def emit(kind: str, **kw) -> None:
+        if obs is not None:
+            obs.event({"type": kind, "inning": inning, "half": half, "outs": outs,
+                       "bases": [_who(b) for b in bases], "score": score(), **kw})
     outs = 0
     bases: list[Player | None] = [None, None, None]
     if inning >= rules.TIEBREAK_FROM_INNING:
@@ -245,21 +286,97 @@ def _half_inning(bat: _Side, field_: _Side, inning: int, rng: random.Random,
         bases[1] = bat.lineup[(bat.order - 2) % n]
         bases[0] = bat.lineup[(bat.order - 1) % n]
     runs_this_inning = 0
+    emit("half_start", batting=bat.team.name, fielding=field_.team.name)
     while outs < 3:
+        before = field_.pitcher
         field_.maybe_change_pitcher(inning, field_.runs - bat.runs)
+        choice = None
+        if obs is not None:
+            if field_.pitcher is not before:
+                emit("pitching_change", team=field_.team.name, out=_who(before), new=_who(field_.pitcher))
+            choice = obs.decide({
+                "inning": inning, "half": half, "outs": outs, "bases": [_who(b) for b in bases],
+                "score": score(), "bat_team": bat.team.id, "field_team": field_.team.id,
+                "batter": _who(bat.lineup[bat.order % len(bat.lineup)]), "pitcher": _who(field_.pitcher),
+                "pitches": field_.line.pitches,
+                "relievers": [_who(p) for p in field_.relievers()],
+                "can_steal": bool(bases[0] and not bases[1]), "can_bunt": bool(any(bases[:2]) and outs < 2),
+            })
+            if choice and choice.startswith("change:"):
+                new = next((p for p in field_.relievers() if p.id == choice[7:]), None)
+                if new is not None:
+                    old = field_.pitcher
+                    field_._bring_in(new)
+                    emit("pitching_change", team=field_.team.name, out=_who(old), new=_who(new))
+                choice = None
         pitcher, pline = field_.pitcher, field_.line
         runner = bases[0]
-        if runner and not bases[1] and outs < 2 and rng.random() < steal_attempt_chance(runner):
+        if choice == "steal" and runner and not bases[1]:
             bases[0] = None
             if rng.random() < steal_success_chance(runner):
                 bases[1] = runner
                 bat.bat_line(runner).sb += 1
+                emit("steal", runner=_who(runner), safe=True)
             else:
                 bat.bat_line(runner).cs += 1
                 outs += 1
                 pline.outs += 1
+                emit("steal", runner=_who(runner), safe=False)
+                continue
+            choice = None
+        elif runner and not bases[1] and outs < 2 and choice is None and rng.random() < steal_attempt_chance(runner):
+            bases[0] = None
+            if rng.random() < steal_success_chance(runner):
+                bases[1] = runner
+                bat.bat_line(runner).sb += 1
+                emit("steal", runner=_who(runner), safe=True)
+            else:
+                bat.bat_line(runner).cs += 1
+                outs += 1
+                pline.outs += 1
+                emit("steal", runner=_who(runner), safe=False)
                 continue
         batter = bat.next_batter()
+        if choice in ("bunt", "ibb"):
+            bases_before, outs_before = [_who(b) for b in bases], outs
+            bl = bat.bat_line(batter)
+            bl.pa += 1
+            scored = []
+            if choice == "ibb":                     # intentional walk: no pitches (auto IBB)
+                outcome = "IBB"
+                bl.bb += 1
+                pline.bb += 1
+                scored = _advance(bases, "BB", batter, rng)
+                n_pitches = 0
+            else:
+                n_pitches = rng.randint(1, 3)
+                pline.pitches += n_pitches
+                outs += 1
+                pline.outs += 1
+                if rng.random() < bunt_success_chance(batter):
+                    outcome = "SAC"                 # sacrifice: every runner moves up one base
+                    if bases[2] and outs < 3:
+                        scored.append(bases[2])     # squeeze
+                    bases[2], bases[1], bases[0] = bases[1], bases[0], None
+                else:
+                    outcome = "BUNT_OUT"
+                    bl.ab += 1
+            for r in scored:
+                bat.bat_line(r).r += 1
+            bl.rbi += len(scored)
+            pline.runs += len(scored)
+            bat.runs += len(scored)
+            runs_this_inning += len(scored)
+            if obs is not None:
+                obs.event({"type": "pa", "inning": inning, "half": half, "outs_before": outs_before,
+                           "bases_before": bases_before, "outs": outs, "bases": [_who(b) for b in bases],
+                           "score": score(), "batter": _who(batter), "pitcher": _who(pitcher),
+                           "outcome": outcome, "pitches": n_pitches, "pitch_count": pline.pitches,
+                           "scored": [r.name for r in scored]})
+            if walkoff_over is not None and bat.runs > walkoff_over:
+                break
+            continue
+        bases_before, outs_before = [_who(b) for b in bases], outs
         ctx = PAContext(tired=tired_factor(pitcher, pline.pitches),
                         defense=field_.defense, approach=field_.approach)
         outcome, n_pitches = plate_appearance(pitcher, batter, ctx, rng)
@@ -306,6 +423,12 @@ def _half_inning(bat: _Side, field_: _Side, inning: int, rng: random.Random,
         pline.runs += len(scored)
         bat.runs += len(scored)
         runs_this_inning += len(scored)
+        if obs is not None:
+            obs.event({"type": "pa", "inning": inning, "half": half, "outs_before": outs_before,
+                       "bases_before": bases_before, "outs": outs, "bases": [_who(b) for b in bases],
+                       "score": score(), "batter": _who(batter), "pitcher": _who(pitcher),
+                       "outcome": outcome, "pitches": n_pitches, "pitch_count": pline.pitches,
+                       "scored": [r.name for r in scored]})
         if walkoff_over is not None and bat.runs > walkoff_over:
             break
     bat.innings.append(runs_this_inning)
@@ -318,26 +441,32 @@ def _mercy(inning: int, lead: int) -> bool:
 # ---------------------------------------------------------------- full game
 def play_game(home: Team, away: Team, rng: random.Random, day: int = 0,
               allow_tie: bool = False, home_approach: str = "normal",
-              away_approach: str = "normal", tie_after: int = 12) -> GameResult:
+              away_approach: str = "normal", tie_after: int = 12,
+              observer: GameObserver | None = None) -> GameResult:
     """Simulate one game and apply its aftermath (rest days, fatigue, injuries).
 
     allow_tie: league games may end tied after `tie_after` innings.
     Knockout games keep going (with the tie-break) until someone wins.
     """
-    h = _Side(home, day, home_approach, league=allow_tie)
+    h = _Side(home, day, home_approach, league=allow_tie, is_home=True)
     a = _Side(away, day, away_approach, league=allow_tie)
+    if observer is not None:
+        observer.event({"type": "game_start", "home": home.name, "away": away.name,
+                        "home_id": home.id, "away_id": away.id, "league": allow_tie,
+                        "pitchers": [_who(a.pitcher), _who(h.pitcher)],
+                        "lineups": [[_who(p) for p in a.lineup], [_who(p) for p in h.lineup]]})
     called = False
     inning = 0
     while True:
         inning += 1
-        _half_inning(a, h, inning, rng, walkoff_over=None)
+        _half_inning(a, h, inning, rng, walkoff_over=None, obs=observer)
         if inning >= rules.REGULATION_INNINGS and h.runs > a.runs:
             break                                   # home leads: bottom half not needed
         if _mercy(inning, h.runs - a.runs):
             called = True
             break
         late = inning >= rules.REGULATION_INNINGS
-        _half_inning(h, a, inning, rng, walkoff_over=a.runs if late else None)
+        _half_inning(h, a, inning, rng, walkoff_over=a.runs if late else None, obs=observer)
         if late and h.runs != a.runs:
             break
         if _mercy(inning, abs(h.runs - a.runs)):
@@ -361,6 +490,8 @@ def play_game(home: Team, away: Team, rng: random.Random, day: int = 0,
     )
     for side in (h, a):
         _aftermath(side, day, rng, result)
+    if observer is not None:
+        observer.event({"type": "game_end", "score": [a.runs, h.runs], "innings": inning, "called": called})
     return result
 
 

@@ -320,8 +320,12 @@ class Engine:
                 return self.user_approach
             return self.hooks.opponent_ai.choose_approach(defense, offense)
 
+        # The UI's in-game screen watches the user's games (set only while it is open).
+        watcher = getattr(self, "game_observer", None)
+        watch = watcher is not None and (home.is_user or away.is_user)
         g = play_game(home, away, self.rng, day=day, allow_tie=allow_tie,
-                      home_approach=approach(home, away), away_approach=approach(away, home))
+                      home_approach=approach(home, away), away_approach=approach(away, home),
+                      observer=watcher if watch else None)
         players = {p.id: p for t in (home, away) for p in t.roster}
         for lines in g.pitching.values():
             for line in lines:
