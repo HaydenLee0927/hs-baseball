@@ -10,6 +10,9 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "scout"}           -> map scouting screen data (scouting.MapScouting.view)
     {"cmd": "scout_plan", "actions": [{"kind": "school", "id": "m03"}, ...]}  -> this week's trips
     {"cmd": "scout_config", "mark_legends": true}   -> beginner toggle, cap display
+    {"cmd": "events"}          -> club state (discipline, support) and open event decisions
+    {"cmd": "choose", "id": "ev3", "option": "protect"}   -> answer a decision, returns its news
+    {"cmd": "event_config", "bullying": false}   -> turn the bullying event off (or on)
     {"cmd": "saves"}           -> every save slot and what is in it
     {"cmd": "save", "slot": "1"}
     {"cmd": "load", "slot": "1"}
@@ -315,6 +318,7 @@ def week_reply(session: Session, report) -> dict:
         tour = {"name": t.name, "champion": t.champion.name,
                 "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
     return {"label": report.label, "games": games, "news": news, "tournament": tour,
+            "decisions": engine.hooks.events.view(engine)["decisions"],
             "box": [box_score(g, uid) for g in user_games],
             "ceremony": ceremony(engine, report),
             "state": {**state(engine), "ironman": session.ironman}}
@@ -354,6 +358,14 @@ def handle(session: Session, msg: dict) -> dict:
     if cmd == "scout_config":
         engine.hooks.scouting.set_config(**{k: v for k, v in msg.items() if k != "cmd"})
         return scout(engine)
+    if cmd == "events":
+        return engine.hooks.events.view(engine)
+    if cmd == "choose":
+        news = engine.choose_event(str(msg["id"]), str(msg["option"]))
+        return {"news": [e.text for e in news], "events": engine.hooks.events.view(engine)}
+    if cmd == "event_config":
+        engine.set_event_options(**{k: v for k, v in msg.items() if k != "cmd"})
+        return engine.hooks.events.view(engine)
     if cmd == "manager_options":
         return origins.manager_options()
     if cmd == "offers":

@@ -1,0 +1,355 @@
+{
+  "_doc": [
+    "Special events (특수 이벤트). All text and numbers live here; hsb/events.py runs them.",
+    "Each event: trigger (a check in events.py, null = only scheduled by another event),",
+    "omen (전조 news, one variant is picked), lead_weeks (omen -> event), text (variants),",
+    "options (manager's choices, each with effects), default (used if the manager does not choose).",
+    "An event with no options is news: its effects apply when it happens.",
+    "Placeholders: {player} {senior} {junior} {rival} {school} name the actors.",
+    "Effects ops are listed in events.py (EFFECTS). Support groups: school, alumni, parents."
+  ],
+  "settings": {
+    "big_event_gap_weeks": 4,
+    "start_discipline": 65,
+    "start_support": {"school": 60, "alumni": 50, "parents": 55},
+    "dismissal_support": 10
+  },
+  "events": {
+    "academics": {
+      "title": "최저학력 미달 위기",
+      "trigger": "academics",
+      "params": {"warn_weeks": [6, 31], "threshold": 35},
+      "lead_weeks": [2, 2],
+      "omen": [
+        "중간고사 성적표가 나왔다. {player}의 국영수 점수가 기준선에 걸려 있다.",
+        "담임 선생님이 {player} 성적 이야기를 꺼냈다. 이대로면 다음 학기 출전이 어렵다고 한다."
+      ],
+      "text": [
+        "{player}의 성적이 최저학력 기준에 못 미친다. 기초학력 프로그램을 들으면 출전할 수 있지만, 그만큼 훈련 시간이 줄어든다.",
+        "학교에서 {player}의 최저학력 미달을 통보했다. 보충 수업을 들으면 예외가 인정된다."
+      ],
+      "options": [
+        {"key": "program", "label": "기초학력 프로그램을 듣게 한다", "hint": "8주간 훈련 20% 감소, 출전 가능",
+         "result": "{player}는 방과 후 보충 수업에 들어갔다. 훈련은 줄었지만 공책 필기가 늘었다.",
+         "effects": [{"op": "program", "who": "player", "weeks": 8, "mult": 0.8},
+                     {"op": "academics", "who": "player", "value": 20},
+                     {"op": "support", "group": "parents", "value": 5}]},
+        {"key": "forfeit", "label": "훈련을 우선하고 출전을 포기한다", "hint": "10주 출전 정지",
+         "result": "{player}는 다음 학기 공식 경기에 나서지 못한다. 학부모회 분위기가 좋지 않다.",
+         "effects": [{"op": "suspend", "who": "player", "weeks": 10},
+                     {"op": "morale", "who": "player", "value": -10},
+                     {"op": "support", "group": "parents", "value": -6}]}
+      ],
+      "default": "program"
+    },
+
+    "overuse": {
+      "title": "팔 통증 호소",
+      "trigger": "overuse",
+      "params": {"fatigue": 70, "arm_health": 75},
+      "lead_weeks": [1, 1],
+      "omen": [
+        "{player}의 구속이 눈에 띄게 떨어졌다. 투구 뒤에 팔꿈치를 자꾸 주무른다.",
+        "불펜 포수가 {player}의 공이 오늘따라 가볍다고 했다."
+      ],
+      "text": [
+        "{player}가 팔이 무겁다고 털어놨다. 쉬게 하면 당분간 마운드가 얇아진다.",
+        "트레이너가 {player}의 팔 상태를 걱정한다. 지금 쉬어야 한다는 의견이다."
+      ],
+      "options": [
+        {"key": "rest", "label": "2주 쉬게 한다", "hint": "2주 엔트리 제외, 피로·팔 회복",
+         "result": "{player}는 2주 동안 공을 내려놓는다. 아이싱 통이 그의 자리를 지킨다.",
+         "effects": [{"op": "rest", "who": "player", "weeks": 2}]},
+        {"key": "push", "label": "규정 한도까지는 던지게 한다", "hint": "몇 주간 큰 부상 위험",
+         "result": "{player}는 괜찮다며 웃었다. 정말 괜찮은지는 아무도 모른다.",
+         "effects": [{"op": "risk", "then": "arm_breakdown", "who": "player", "chance": 0.12, "weeks": 6}]}
+      ],
+      "default": "rest"
+    },
+
+    "bullying": {
+      "title": "팀 내 괴롭힘",
+      "toggle": "bullying",
+      "trigger": "bullying",
+      "params": {"discipline": 38, "character": 25, "still_discipline": 45},
+      "per_year": 1,
+      "lead_weeks": [2, 3],
+      "omen": [
+        "요즘 1학년들이 훈련 뒤에 서둘러 사라진다. 라커룸이 유난히 조용하다.",
+        "익명 건의함에 쪽지 한 장이 들어 있었다. '선배들 좀 봐 주세요.'",
+        "{junior}의 표정이 몇 주째 어둡다. 다른 1학년들도 눈치를 본다."
+      ],
+      "text": [
+        "{junior}가 면담 중에 입을 열었다. 한참을 망설이다, {senior}에게 오래 시달려 왔다고 했다.",
+        "1학년 몇 명이 함께 찾아왔다. {senior}의 일을 더는 참기 어렵다고 한다. {junior}가 앞에 서 있다."
+      ],
+      "options": [
+        {"key": "protect", "label": "{junior}의 편에 서서 학교에 알린다", "hint": "{senior} 8주 출전 정지, 기강 회복",
+         "result": "학교폭력 절차가 시작됐다. {senior}는 당분간 그라운드에 서지 못한다. {junior}는 오랜만에 고개를 들었다.",
+         "effects": [{"op": "suspend", "who": "senior", "weeks": 8},
+                     {"op": "draft_penalty", "who": "senior", "value": 15},
+                     {"op": "morale", "who": "junior", "value": 15},
+                     {"op": "discipline", "value": 20},
+                     {"op": "support", "group": "school", "value": 4},
+                     {"op": "support", "group": "parents", "value": 4}]},
+        {"key": "cover", "label": "조용히 덮는다", "hint": "지금은 전력 유지. 나중에 드러날 수 있다",
+         "result": "두 사람을 불러 악수를 시켰다. {junior}는 아무 말도 하지 않았다.",
+         "effects": [{"op": "morale", "who": "junior", "value": -20},
+                     {"op": "discipline", "value": -5},
+                     {"op": "risk", "then": "coverup_exposed", "who": "senior", "chance": 0.02,
+                      "weeks": 156, "at_draft": 0.6}]}
+      ],
+      "default": "protect"
+    },
+
+    "team_discipline": {
+      "title": "응원 문제로 징계",
+      "trigger": "team_discipline",
+      "params": {"discipline": 45},
+      "per_year": 1,
+      "lead_weeks": [1, 2],
+      "omen": [
+        "지난 경기 응원석에서 거친 구호가 나왔다는 말이 돈다.",
+        "상대 학교 쪽에서 우리 응원단 영상을 돌려 보고 있다고 한다."
+      ],
+      "text": [
+        "응원석의 지역 비하 구호가 문제가 됐다. 협회가 전국대회 6개월 출전정지를 내렸다.",
+        "영상이 퍼지면서 협회 징계가 나왔다. 전국대회 출전정지 6개월."
+      ],
+      "options": [
+        {"key": "appeal", "label": "공개 사과하고 재심을 신청한다", "hint": "출전정지 1개월로 감경",
+         "result": "선수단이 고개를 숙였다. 재심에서 징계가 1개월로 줄었다.",
+         "effects": [{"op": "ban_nationals", "weeks": 4},
+                     {"op": "discipline", "value": 15},
+                     {"op": "support", "group": "school", "value": -3}]},
+        {"key": "ignore", "label": "대응하지 않는다", "hint": "출전정지 6개월",
+         "result": "징계가 그대로 확정됐다. 반년 동안 전국대회는 남의 이야기다.",
+         "effects": [{"op": "ban_nationals", "weeks": 26},
+                     {"op": "support", "group": "school", "value": -10},
+                     {"op": "support", "group": "alumni", "value": -5}]}
+      ],
+      "default": "appeal"
+    },
+
+    "slush_fund": {
+      "title": "회계 밖 찬조금",
+      "trigger": "slush_fund",
+      "params": {"min_reputation": 0.2, "weeks": [8, 40]},
+      "per_year": 1,
+      "lead_weeks": [1, 2],
+      "omen": [
+        "학부모회 모임에서 '감독님 고생하시는데' 하는 말이 몇 번 나왔다.",
+        "학부모 대표가 다음 주에 따로 뵙자고 연락해 왔다."
+      ],
+      "text": [
+        "학부모회가 봉투를 내밀었다. 장비와 합숙비에 보태라는 돈이다. 학교 회계에는 잡히지 않는다.",
+        "학부모 대표가 '선수들 위해서'라며 현금 후원을 제안했다. 장부에 남지 않는 돈이다."
+      ],
+      "options": [
+        {"key": "refuse", "label": "정중히 거절한다", "hint": "학부모 지지도 소폭 하락",
+         "result": "마음만 받겠다고 했다. 몇몇 학부모는 서운한 눈치다.",
+         "effects": [{"op": "support", "group": "parents", "value": -3}]},
+        {"key": "accept", "label": "받는다", "hint": "12주 훈련 효율 +10%. 감사에 걸리면 즉시 해임",
+         "result": "새 피칭머신이 들어왔다. 선수들은 신났고, 장부는 비어 있다.",
+         "effects": [{"op": "train_boost", "source": "slush_fund", "mult": 1.1, "weeks": 12},
+                     {"op": "support", "group": "parents", "value": 5},
+                     {"op": "risk", "then": "slush_audit", "chance": 0.03, "weeks": 52}]}
+      ],
+      "default": "refuse"
+    },
+
+    "donor": {
+      "title": "거액 후원자",
+      "trigger": "donor",
+      "params": {"min_round": 3},
+      "per_year": 1,
+      "lead_weeks": [1, 2],
+      "omen": [
+        "성적이 오르자 동문 선배라는 사람이 연습장에 자주 들른다.",
+        "동문회 사무실에서 큰손 한 분이 감독님을 궁금해한다는 소식이 왔다."
+      ],
+      "text": [
+        "동문 사업가가 거액 후원을 제안했다. 웃는 얼굴로 '나중에 부탁 하나 할 수도 있다'고 덧붙였다.",
+        "동문회 큰손이 전용 실내 연습장을 지어 주겠다고 한다. 조건은 아직 말하지 않았다."
+      ],
+      "options": [
+        {"key": "accept", "label": "후원을 받는다", "hint": "26주 훈련 효율 +10%, 동문 지지 상승. 요구가 따라온다",
+         "result": "후원 협약서에 도장을 찍었다. 동문회 단체방이 축하 메시지로 가득하다.",
+         "effects": [{"op": "train_boost", "source": "donor", "mult": 1.1, "weeks": 26},
+                     {"op": "support", "group": "alumni", "value": 10},
+                     {"op": "schedule", "event": "donor_demand", "weeks": [4, 8]}]},
+        {"key": "refuse", "label": "거절한다", "hint": "동문 지지도 하락",
+         "result": "정중히 거절했다. 동문회 분위기가 조금 식었다.",
+         "effects": [{"op": "support", "group": "alumni", "value": -8}]}
+      ],
+      "default": "refuse"
+    },
+
+    "donor_demand": {
+      "title": "후원자의 부탁",
+      "trigger": null,
+      "pick": "weak_regular",
+      "text": [
+        "후원자가 전화를 걸어왔다. {player}가 지인의 아들이라며, 주전으로 써 달라고 한다.",
+        "후원자가 연습을 보러 와서 {player} 이야기만 했다. 다음 경기부터 선발로 넣어 달라는 뜻이다."
+      ],
+      "options": [
+        {"key": "comply", "label": "부탁을 들어준다", "hint": "{player} 주전 보장. 소문이 날 수 있다",
+         "result": "{player}의 이름이 라인업 맨 위에 올라갔다. 몇몇 선수가 고개를 갸웃했다.",
+         "effects": [{"op": "promise", "who": "player"},
+                     {"op": "support", "group": "alumni", "value": 5},
+                     {"op": "discipline", "value": -8},
+                     {"op": "risk", "then": "donor_scandal", "chance": 0.02, "weeks": 52}]},
+        {"key": "refuse", "label": "라인업은 감독이 정한다", "hint": "후원 중단, 동문 지지도 하락",
+         "result": "후원자는 말없이 전화를 끊었다. 다음 날 후원 중단 통보가 왔다.",
+         "effects": [{"op": "end_boost", "source": "donor"},
+                     {"op": "support", "group": "alumni", "value": -15}]}
+      ],
+      "default": "refuse"
+    },
+
+    "poach": {
+      "title": "선수 빼가기",
+      "trigger": "poach",
+      "params": {"reputation_gap": 0.1},
+      "per_year": 1,
+      "lead_weeks": [1, 2],
+      "omen": [
+        "{rival} 관계자가 {player} 부모님을 만났다는 소문이 돈다.",
+        "{player}가 요즘 휴대폰을 자주 들여다본다. {rival} 쪽 연락이라는 말이 있다."
+      ],
+      "text": [
+        "{rival}가 {player}에게 전학을 제안했다. {player}는 아직 마음을 정하지 못했다.",
+        "{player}의 부모님이 찾아왔다. {rival}에서 좋은 조건을 내걸었다고 한다."
+      ],
+      "options": [
+        {"key": "promise", "label": "면담하고 주전을 약속한다", "hint": "{player} 잔류, 주전 보장 약속",
+         "result": "늦게까지 이야기를 나눴다. {player}는 남겠다고 했다. 대신 약속을 지켜야 한다.",
+         "effects": [{"op": "promise", "who": "player"},
+                     {"op": "morale", "who": "player", "value": 10}]},
+        {"key": "ignore", "label": "본인 선택에 맡긴다", "hint": "절반 확률로 전학",
+         "result": "{player}에게 스스로 정하라고 했다.",
+         "effects": [{"op": "transfer", "who": "player", "to": "rival", "chance": 0.5,
+                      "stay": "{player}는 고민 끝에 남기로 했다. 이번에는 운이 좋았다."}]}
+      ],
+      "default": "ignore"
+    },
+
+    "overseas": {
+      "title": "해외 직행 제의",
+      "trigger": "overseas",
+      "params": {"velocity": 148, "overall": 68, "weeks": [20, 27]},
+      "per_year": 1,
+      "lead_weeks": [2, 4],
+      "omen": [
+        "해외 구단 스카우트가 {player}의 등판 경기를 찾았다. 스피드건이 세 개나 보였다.",
+        "외국 구단 명함이 학교 행정실에 놓여 있었다. {player}를 보러 왔다고 한다."
+      ],
+      "text": [
+        "해외 구단이 {player}에게 계약을 제안했다. 드래프트를 거치지 않고 바로 바다를 건너는 길이다.",
+        "{player}에게 미국 구단의 정식 제안이 왔다. 가족은 감독의 의견을 듣고 싶어 한다."
+      ],
+      "options": [
+        {"key": "support", "label": "도전을 응원한다", "hint": "드래프트 불참, 해외 진출",
+         "result": "{player}는 해외 구단과 계약하기로 했다. 공항에서 다시 만나자고 했다.",
+         "effects": [{"op": "skip_draft", "who": "player", "why": "overseas"},
+                     {"op": "support", "group": "parents", "value": 5},
+                     {"op": "support", "group": "alumni", "value": -3}]},
+        {"key": "persuade", "label": "국내 드래프트를 권한다", "hint": "드래프트 참가, 본인 사기 하락",
+         "result": "{player}는 국내에 남기로 했다. 아쉬운 표정을 숨기지 못했다.",
+         "effects": [{"op": "morale", "who": "player", "value": -10},
+                     {"op": "support", "group": "alumni", "value": 3}]}
+      ],
+      "default": "support"
+    },
+
+    "career": {
+      "title": "진로 갈등",
+      "trigger": "career",
+      "params": {"weeks": [24, 27], "low": 0.7, "high": 1.4},
+      "per_year": 1,
+      "lead_weeks": [1, 1],
+      "omen": [
+        "드래프트 예상 순위가 나왔다. {player}는 지명권 언저리에 이름이 걸려 있다.",
+        "스카우트들이 {player}를 두고 '애매하다'고 수군거린다."
+      ],
+      "text": [
+        "{player}가 드래프트 신청서를 들고 왔다. 부모님은 대학 진학을 원한다.",
+        "{player}는 프로에 도전하고 싶어 한다. 지명을 못 받으면 1년을 허비할 수도 있다."
+      ],
+      "options": [
+        {"key": "apply", "label": "드래프트 신청을 권한다", "hint": "지명 못 받으면 학부모 지지도 하락",
+         "result": "{player}는 드래프트 신청서를 냈다. 이제 기다리는 일만 남았다.",
+         "effects": [{"op": "if_undrafted", "who": "player",
+                      "text": "{player}는 끝내 이름이 불리지 않았다. 부모님은 말이 없었다.",
+                      "effects": [{"op": "support", "group": "parents", "value": -6},
+                                  {"op": "morale", "who": "player", "value": -15}]}]},
+        {"key": "college", "label": "대학 진학을 권한다", "hint": "드래프트 불참",
+         "result": "{player}는 대학에서 4년을 더 다듬기로 했다.",
+         "effects": [{"op": "skip_draft", "who": "player", "why": "college"},
+                     {"op": "support", "group": "parents", "value": 3},
+                     {"op": "morale", "who": "player", "value": -5}]}
+      ],
+      "default": "apply"
+    },
+
+    "arm_breakdown": {
+      "title": "부상",
+      "trigger": null,
+      "text": [
+        "{player}가 투구 도중 마운드에 주저앉았다. 팔꿈치 수술이 필요하다는 진단이다.",
+        "{player}의 팔에서 결국 탈이 났다. 시즌 아웃이다."
+      ],
+      "effects": [{"op": "injure", "who": "player", "weeks": [10, 20], "velo_loss": [2, 4]},
+                  {"op": "draft_penalty", "who": "player", "value": 10},
+                  {"op": "support", "group": "parents", "value": -5}]
+    },
+
+    "coverup_exposed": {
+      "title": "덮었던 일이 드러나다",
+      "trigger": null,
+      "text": [
+        "{senior}의 과거 괴롭힘이 SNS에 올라왔다. 감독이 알고도 덮었다는 증언까지 나왔다.",
+        "졸업생 한 명이 인터뷰에서 {senior}의 일을 털어놨다. 학교는 당시 감독의 대응을 조사하겠다고 한다."
+      ],
+      "effects": [{"op": "draft_block", "who": "senior"},
+                  {"op": "suspend", "who": "senior", "weeks": 52},
+                  {"op": "discipline", "value": -10},
+                  {"op": "support", "group": "school", "value": -45},
+                  {"op": "support", "group": "parents", "value": -25},
+                  {"op": "support", "group": "alumni", "value": -15}]
+    },
+
+    "slush_audit": {
+      "title": "감사 적발",
+      "trigger": null,
+      "text": [
+        "교육청 감사에서 회계 밖 찬조금이 드러났다. 학교체육진흥법 위반, 원스트라이크 아웃이다.",
+        "학부모 한 명의 민원으로 감사가 시작됐다. 장부에 없는 돈이 문제가 됐다."
+      ],
+      "effects": [{"op": "end_boost", "source": "slush_fund"},
+                  {"op": "dismiss", "reason": "찬조금 적발"}]
+    },
+
+    "donor_scandal": {
+      "title": "특혜 출전 논란",
+      "trigger": null,
+      "text": [
+        "'후원자 지인 아들 특혜 출전' 기사가 났다. 학부모회가 해명을 요구한다.",
+        "{school} 야구부 특혜 출전 의혹이 지역 커뮤니티에 퍼졌다."
+      ],
+      "effects": [{"op": "support", "group": "school", "value": -20},
+                  {"op": "support", "group": "parents", "value": -15},
+                  {"op": "discipline", "value": -10}]
+    },
+
+    "dismissal": {
+      "title": "감독 해임",
+      "trigger": null,
+      "text": [
+        "교장실에서 연락이 왔다. 오늘부로 감독직에서 물러나 달라는 통보다. ({reason})",
+        "이사회가 감독 해임을 결정했다. ({reason})"
+      ]
+    }
+  }
+}

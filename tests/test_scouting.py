@@ -188,7 +188,7 @@ def test_v1_save_migrates_to_map_scouting(tmp_path):
     saves.save_slot(str(tmp_path), "1", old, {})
     path = next(tmp_path.glob("1*"))
     head, _, body = path.read_bytes().partition(b"\n")
-    path.write_bytes(head.replace(b'"version": 2', b'"version": 1') + b"\n" + body)
+    path.write_bytes(head.replace(f'"version": {saves.SAVE_VERSION}'.encode(), b'"version": 1') + b"\n" + body)
     eng, _ = saves.load_slot(str(tmp_path), "1")
     assert eng.hooks.scouting.ready and eng.hooks.recruits[0] is eng.hooks.scouting
     eng.set_scout_actions([{"kind": "network"}])
