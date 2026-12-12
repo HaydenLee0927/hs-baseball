@@ -102,8 +102,9 @@ PHILOSOPHIES: dict[str, dict[str, dict[str, float]]] = {
 }
 
 
-# Share of the philosophy in a pitcher's auto plan; the rest is balanced (all 1.0).
-PITCHER_PHILOSOPHY_SHARE = 0.5
+# Share of the philosophy in an auto plan; the rest is a balanced plan (all 1.0).
+# Lower = a mismatched coach does less damage.
+PHILOSOPHY_SHARE = {"pitcher": 0.15, "hitter": 0.28}
 
 # What the coach assumes about a trait nobody has scouted yet.
 AVERAGE_TRAITS = {"growth_type": "normal", "frame": 0.5, "spin_tendency": 0.0,
@@ -152,11 +153,8 @@ class AutoCoach:
             return Assignment("rest")
         b = self.believed(p)
         weights = PHILOSOPHIES[self.philosophy]["pitcher" if p.is_pitcher else "hitter"]
-        if p.is_pitcher:
-            # Pitchers suffer most from a one-note plan, so the coach's
-            # philosophy is softened with a balanced plan (design decision).
-            weights = {k: PITCHER_PHILOSOPHY_SHARE * w + (1 - PITCHER_PHILOSOPHY_SHARE) * 1.0
-                       for k, w in weights.items()}
+        share = PHILOSOPHY_SHARE["pitcher" if p.is_pitcher else "hitter"]
+        weights = {k: share * w + (1 - share) * 1.0 for k, w in weights.items()}
         room: dict[str, float] = {}
         for drill in weights:
             if drill == "velocity":

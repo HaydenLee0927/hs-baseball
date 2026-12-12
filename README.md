@@ -105,19 +105,19 @@ placeholder until the scouting design lands. Observation and scouting share the
 `batch formula` measures auto training against each player's best manual plan
 (the best fixed plan or the fitted coach), as the median share of that growth.
 "Matched" is the philosophy that suits the player best, "mismatched" the worst.
-For pitchers, the philosophy is blended 50/50 with a balanced plan.
+The philosophy is blended with a balanced plan (`policies.PHILOSOPHY_SHARE`:
+15% philosophy for pitchers, 28% for hitters) so a mismatched coach doesn't ruin a player.
 
 | 300 players | nothing scouted, matched / mismatched | fully scouted, matched / mismatched |
 | --- | --- | --- |
-| pitchers | 68% / 39% | 84% / 61% |
-| hitters | 85% / 35% | 93% / 71% |
-| design target | 60-75% | ~85% / 65-70% |
+| pitchers | 63% / 48% | 80% / 65% |
+| hitters | 73% / 47% | 94% / 84% |
+| design target | 60-75% (hitters 75-80%) / ~50% | ~85% / 65-70% |
 
-Hitters still come in high with a matched coach. Hitter drills are fairly
-interchangeable, so most plans reach similar growth. Hitters now have more
-constitution differences (`speed_talent`, `pull_tendency`: spray hitters can
-raise contact further, pull hitters power), which split the best hitter plans
-more (power first 35%, eye first 34%), but that hasn't been enough yet.
+Fully scouted hitters still come in high (94% / 84%). Once a hitter's caps are
+known, auto training's "work on what has the most room" rule is already close
+to the best plan. Hitter traits now move caps more: `eye_talent`, `speed_talent`,
+and `pull_tendency` (spray hitters can raise contact further, pull hitters power).
 
 ## The weekly loop
 
@@ -169,21 +169,21 @@ Current results (300 players each, seed 11):
 
 | Pitchers | best for | avg cost (wOBA x1000) |
 | --- | --- | --- |
-| control first | 25% | 13.8 |
-| strength + velocity | 23% | 10.7 |
-| pitches first | 21% | 15.8 |
-| balanced | 18% | 10.2 |
-| velocity first | 9% | 13.9 |
-| stuff first | 4% | 19.8 |
+| control first | 26% | 13.3 |
+| pitches first | 22% | 16.1 |
+| strength + velocity | 22% | 10.8 |
+| balanced | 16% | 10.8 |
+| velocity first | 10% | 13.7 |
+| stuff first | 3% | 20.8 |
 
 | Hitters | best for | avg cost (runs / 600 PA) |
 | --- | --- | --- |
-| power first | 35% | 10.3 |
-| eye first | 34% | 5.9 |
-| contact first | 20% | 10.2 |
-| balanced | 7% | 11.0 |
-| speed first | 2% | 24.3 |
-| defense first | 2% | 16.3 |
+| power first | 43% | 9.5 |
+| eye first | 28% | 7.4 |
+| contact first | 15% | 12.7 |
+| balanced | 9% | 11.5 |
+| speed first | 3% | 26.4 |
+| defense first | 1% | 17.7 |
 
 The best plan depends on the hidden type: big-framed pitchers lean to
 strength + velocity, command-talent pitchers to control first, and frame+
@@ -197,9 +197,9 @@ fixed plan, so AI schools train worse than a careful human.
 
 ## League numbers right now
 
-3 worlds, spring and summer: AVG .271, K% 17.6%, BB% 9.7%, HR/game 0.42,
-SB/game 1.0 (72% success), errors/game 1.5 (both teams), runs/game (both teams)
-10.4, called games 29%. These are rough targets that still need checking
+3 worlds, spring and summer: AVG .276, K% 17.8%, BB% 9.9%, HR/game 0.44,
+SB/game 0.9 (67% success), errors/game 1.5 (both teams), runs/game (both teams)
+10.4, called games 27%. These are rough targets that still need checking
 against real Korean high-school stats.
 
 ## Rules status (`hsb/rules.py`)

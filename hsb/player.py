@@ -107,18 +107,18 @@ class Player:
 
     def contact_cap(self) -> float:
         # Spray hitters (pull_tendency < 0) can raise contact further, pull hitters power.
-        return 35 + 60 * self.con.potential - 18 * self.con.pull_tendency
+        return 35 + 50 * self.con.potential - 25 * self.con.pull_tendency
 
     def power_cap(self) -> float:
         return (25 + (self.weight_kg - 55) * 1.1 + 40 * self.con.frame * (0.5 + self.con.potential)
-                + 20 * self.con.pull_tendency)
+                + 28 * self.con.pull_tendency)
 
     def eye_cap(self) -> float:
-        return 30 + 65 * self.con.eye_talent
+        return 25 + 75 * self.con.eye_talent
 
     def speed_cap(self) -> float:
         # Heavier bodies are slower, so strength work has a cost for runners.
-        return (40 + 25 * self.con.potential + 35 * self.con.speed_talent
+        return (35 + 20 * self.con.potential + 45 * self.con.speed_talent
                 - max(0.0, self.weight_kg - 75) * 0.6)
 
     def fielding_cap(self) -> float:
