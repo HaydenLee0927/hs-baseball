@@ -57,6 +57,7 @@ Read the files in this order. Each one starts with a docstring explaining it.
 | `hsb/engine.py` | **Start here if you build a UI.** The weekly loop and the manager's commands |
 | `hsb/hooks.py` | Extension points for systems still being designed (see below) |
 | `hsb/events.py` | Special events (특수 이벤트): triggers from team state, omens, the manager's choices and their delayed effects. All wording and numbers are in `hsb/data/events.json` |
+| `hsb/transfers.py` | The fall transfer market (스토브리그): players' wish to move, powerhouses calling, the manager's talks and promises, the 6-month ban |
 | `hsb/draft.py` | Fall draft for third-years |
 | `hsb/stats.py` | Season totals and league rates |
 | `hsb/serialize.py` | Engine objects to dicts/JSON, hiding the constitution unless asked |
@@ -144,15 +145,47 @@ Replace one by passing your own object in `Hooks(...)`.
 | `recruits` | legend seeds, alumni return (sibling 1-3 years later, son 25+ years later), then random fill | legend recruits, map-based recruiting |
 | `scouting` | ratings as ranges that narrow with more looks, plus trait hints; `scout_week` does nothing yet | the scouting notebook on the map |
 | `opponent_ai` | reads your lineup: careful vs power lineups, attack weak ones | smarter opponents |
-| `transfers` | nobody moves; `move_player()` already applies the 6-month ban and the under-30-player exception | the fall stove league |
+| `transfers` | `TransferMarket` (see below); `NoTransfers` turns it off | the fall stove league |
 | `events` | `SeasonEvents` (see below) | more events: add them to `data/events.json` |
 | `pro_career` | one rough stat line per pro year | graduate tracking |
+
+## Transfer market (스토브리그)
+
+`hsb/transfers.py` runs the seven stove-league weeks after the draft. The manager
+is on both sides of one system:
+
+- **Keep**: powerhouses call 1st/2nd-years who would start for them, unhappy
+  ones first. The news says who was called; two weeks later he and his family
+  decide. Interviewing him (3 h) shows his values and who called; promises
+  (내년 주전 보장, 개인 지도 1 h/week, 학업 지원) bind at once, through the same
+  obligations as recruiting promises.
+- **Recruit**: players elsewhere who want out show up as rumors (more with a
+  better tip network). Watching one (2 h) narrows his rating ranges; an
+  interview with an offer (3 h, up to two promises) starts his two-week clock.
+
+Each player's wish to move (`desire`) comes from "years left x chance to
+start x the school's exposure": blocked at his position next year (graduates
+leave holes), a good player at a weak school, the draft year coming, low
+morale, broken promises, plus a yearly family factor. The manager only sees
+his own players' wish as a range that always holds the true value and
+narrows with talks. A decision compares every school, his own included, by
+his values (출전 기회 / 명문 / 고향 / 지도자 신뢰 / 학업), so the same offer
+does not work on everyone, and other schools bid too.
+
+The ban: 26 weeks unless the new school has fewer than
+`rules.SMALL_ROSTER_EXCEPTION` players. Moving in the first window week costs
+about 4 weeks of next season, in the last about 10, and players count that.
+Talks share the weekly 10 coach hours with training and scouting
+(`Engine.set_transfer_actions`). Seeds 1-6, no user actions: about 3
+transfers a year nationally and one call for one of the user's players. When
+an unhappy player is called, ignoring it loses him about 3 times in 4; a
+promise that fits his values keeps him almost always.
 
 ## Special events (특수 이벤트)
 
 `hsb/events.py` runs the nine events of the design report for the user's school:
 최저학력 미달, 혹사·부상, 팀 내 괴롭힘, 팀 징계·재심, 회계 밖 찬조금, 거액 후원자,
-선수 빼가기, 해외 직행 제의, 진로 갈등. Plus follow-ups that only other events start
+해외 직행 제의, 진로 갈등. (선수 빼가기 is now the transfer market above.) Plus follow-ups that only other events start
 (후원자의 부탁, 폭로, 감사 적발, 특혜 논란, 부상, 해임).
 
 - An event starts from team state, not dice: discipline (기강), support of school /
@@ -177,7 +210,7 @@ Replace one by passing your own object in `Hooks(...)`.
   particle after a name is fixed for you (`{player}가` gives 김민준이 / 박지호가).
 
 Seeds 1-8, three years each, the manager never answering: about 8 decisions a year
-(arm trouble 2.8, grades 2, poaching 1, off-book money 1, team discipline 0.8,
+(arm trouble 2.8, grades 2, off-book money 1, team discipline 0.8,
 bullying about once every two years; donors, overseas offers and draft dilemmas
 only show up for strong schools).
 
@@ -241,7 +274,8 @@ against real Korean high-school stats.
 * VERIFIED: 105 pitches per day max, and rest days of 1/2/3/4 for 46/61/76/91+
   pitches ([OSEN, 2026](https://osen.co.kr/article/G1112765681); the 2017
   table with a 31-pitch threshold is out of date).
-* From the design report: 6-month transfer ban, no ban for schools under 30 players.
+* From the design report: 6-month transfer ban, no ban for schools under 30 players
+  (the game draws the line at 25 because its rosters are smaller).
 * PLACEHOLDER: tie-break inning, called-game margins, outcome base rates, steal and error rates.
 
 ## Tuning loop

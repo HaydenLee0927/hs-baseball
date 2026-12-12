@@ -12,6 +12,9 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "scout"}           -> map scouting screen data (scouting.MapScouting.view)
     {"cmd": "scout_plan", "actions": [{"kind": "school", "id": "m03"}, ...]}  -> this week's trips
     {"cmd": "scout_config", "mark_legends": true}   -> beginner toggle, cap display
+    {"cmd": "transfers"}       -> stove-league screen data (transfers.TransferMarket.view)
+    {"cmd": "transfer_plan", "actions": [{"kind": "interview", "id": "p1a2b", "offer": ["starter"]}]}
+                               -> this week's talks (keep our player / recruit theirs)
     {"cmd": "events"}          -> club state (discipline, support) and open event decisions
     {"cmd": "choose", "id": "ev3", "option": "protect"}   -> answer a decision, returns its news
     {"cmd": "event_config", "bullying": false}   -> turn the bullying event off (or on)
@@ -181,9 +184,25 @@ def scout(engine: Engine) -> dict:
             d["look"] = look(sc.prospect(d["id"]).player)
     planned = sc.plan(engine, sc.actions)
     v["hours"] = {"budget": COACH_HOURS_PER_WEEK, "planned": planned,
+                  "transfer": engine.transfer_hours,
                   "observation": sum(engine.observation_hours.values()),
                   "reserved": engine.reserved_hours()}
     v["phase"], v["label"], v["region"] = engine.spec.phase, engine.spec.label, engine.world.user_team.region
+    return v
+
+
+def transfers(engine: Engine) -> dict:
+    tm = engine.hooks.transfers
+    v = tm.view(engine)
+    for d in v["mine"] + v["market"]:
+        p = engine.world.player(d["id"])
+        d["look"] = look(p)
+        d["season"] = season_line(engine, p.id, p.is_pitcher)
+    v["hours"] = {"budget": COACH_HOURS_PER_WEEK, "planned": tm.plan(engine, tm.actions),
+                  "scouting": engine.scouting_hours,
+                  "observation": sum(engine.observation_hours.values()),
+                  "reserved": engine.reserved_hours()}
+    v["label"] = engine.spec.label
     return v
 
 
@@ -348,7 +367,12 @@ def week_reply(session: Session, report) -> dict:
         t = report.tournament
         tour = {"name": t.name, "champion": t.champion.name,
                 "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
+    # Stove-league news the calendar skip stops on: the window opens, or a
+    # school calls one of our players.
+    alerts = [e.text for e in report.events if e.team_id == uid
+              and e.kind in ("transfer_open", "transfer_approach")]
     return {"label": report.label, "games": games, "news": news, "tournament": tour,
+            "transfer_alerts": alerts,
             "decisions": engine.hooks.events.view(engine)["decisions"],
             "notices": notices(engine, report.events), "club": club(engine),
             "box": [box_score(g, uid) for g in user_games],
@@ -390,6 +414,11 @@ def handle(session: Session, msg: dict) -> dict:
     if cmd == "scout_config":
         engine.hooks.scouting.set_config(**{k: v for k, v in msg.items() if k != "cmd"})
         return scout(engine)
+    if cmd == "transfers":
+        return transfers(engine)
+    if cmd == "transfer_plan":
+        engine.set_transfer_actions(msg.get("actions", []))
+        return transfers(engine)
     if cmd == "events":
         return engine.hooks.events.view(engine)
     if cmd == "choose":

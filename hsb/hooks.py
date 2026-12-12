@@ -9,7 +9,7 @@ so there is no base class to inherit).
     Hooks.recruits     who joins which school each spring
     Hooks.scouting     what the manager is allowed to see about a player
     Hooks.opponent_ai  how a team pitches against a given lineup
-    Hooks.transfers    the fall transfer window (스토브리그)
+    Hooks.transfers    the fall transfer window (스토브리그, transfers.py)
     Hooks.events       special events each week (events.py, text in data/events.json)
     Hooks.pro_career   yearly pro stats for drafted graduates
 """
@@ -348,6 +348,11 @@ def _map_scouting() -> "ScoutingModel":
     return MapScouting()
 
 
+def _transfer_market() -> "TransferMarket":
+    from .transfers import TransferMarket as Market   # transfers.py imports this module
+    return Market()
+
+
 def _season_events() -> "EventHook":
     from .events import SeasonEvents       # events.py imports this module
     return SeasonEvents()
@@ -358,7 +363,7 @@ class Hooks:
     recruits: list[RecruitSource] = field(default_factory=lambda: [AlumniReturn(), RandomRecruits()])
     scouting: ScoutingModel = field(default_factory=_map_scouting)
     opponent_ai: OpponentAI = field(default_factory=ScoutingReportAI)
-    transfers: TransferMarket = field(default_factory=NoTransfers)
+    transfers: TransferMarket = field(default_factory=_transfer_market)
     events: EventHook = field(default_factory=_season_events)
     pro_career: ProCareerModel = field(default_factory=SimpleProCareer)
 

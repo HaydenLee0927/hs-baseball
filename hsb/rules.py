@@ -53,8 +53,11 @@ MERCY_RULES: tuple[tuple[int, int], ...] = (
 # From the design report: a transfer without a special reason sits out
 # 6 months. Transfers to a school with fewer than 30 registered players
 # (or a newly founded team) are not restricted.
+# The real line is 30, but this world's rosters are smaller (about 21-30 in
+# the fall; real powerhouses carry 40+), so the game draws it at 25 to keep
+# the real split: small schools take transfers at once, powerhouses wait.
 TRANSFER_BAN_WEEKS = 26
-SMALL_ROSTER_EXCEPTION = 30
+SMALL_ROSTER_EXCEPTION = 25
 
 # ---------------------------------------------------------------- school
 GRADES = (1, 2, 3)

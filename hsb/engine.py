@@ -66,6 +66,8 @@ class WeekReport:
 
 
 class Engine:
+    transfer_hours = 0.0      # this week's stove-league interviews (class default: older saves)
+
     def __init__(self, world: World, hooks: Hooks | None = None, seed: int | None = None):
         self.world = world
         self.hooks = hooks or Hooks()
@@ -139,7 +141,8 @@ class Engine:
         Hours spent scouting are hours not spent at practice, so the user's
         team trains less efficiently that week.
         """
-        self._check_budget(hours + sum(self.observation_hours.values()) + self.reserved_hours())
+        self._check_budget(hours + self.transfer_hours + sum(self.observation_hours.values())
+                           + self.reserved_hours())
         self.scouting_hours = hours
 
     def set_scout_actions(self, actions: list[dict]) -> None:
@@ -147,9 +150,21 @@ class Engine:
         {"kind": "tournament" | "school" | "interview" | "network", "id": ..., "offer": [...]}.
         Each action costs coach hours (scouting.ACTION_HOURS) from the weekly budget."""
         hours = self.hooks.scouting.plan(self, actions)
-        self._check_budget(hours + sum(self.observation_hours.values()) + self.reserved_hours())
+        self._check_budget(hours + self.transfer_hours + sum(self.observation_hours.values())
+                           + self.reserved_hours())
         self.hooks.scouting.actions = [dict(a) for a in actions]
         self.scouting_hours = hours
+
+    def set_transfer_actions(self, actions: list[dict]) -> None:
+        """Plan this week's stove-league talks (transfers.TransferMarket), this week only:
+        {"kind": "interview" | "watch", "id": player id, "offer": [promise keys]}.
+        Interviewing your own player can keep him; another school's, recruits him.
+        Costs coach hours (transfers.ACTION_HOURS) from the weekly budget."""
+        hours = self.hooks.transfers.plan(self, actions)
+        self._check_budget(self.scouting_hours + hours + sum(self.observation_hours.values())
+                           + self.reserved_hours())
+        self.hooks.transfers.actions = [dict(a) for a in actions]
+        self.transfer_hours = hours
 
     def reserved_hours(self) -> float:
         """Coach hours owed every week to promises (개인 지도 약속)."""
@@ -162,7 +177,7 @@ class Engine:
         if player_id not in {p.id for p in self.world.user_team.roster}:
             raise KeyError(f"{player_id} is not on the user's team")
         others = sum(h for pid, h in self.observation_hours.items() if pid != player_id)
-        self._check_budget(self.scouting_hours + others + hours + self.reserved_hours())
+        self._check_budget(self.scouting_hours + self.transfer_hours + others + hours + self.reserved_hours())
         if hours:
             self.observation_hours[player_id] = hours
         else:
@@ -183,7 +198,8 @@ class Engine:
 
     def coach_hours_away(self) -> float:
         """Coach hours not spent at practice this week (scouting + observation)."""
-        return self.scouting_hours + sum(self.observation_hours.values()) + self.reserved_hours()
+        return (self.scouting_hours + self.transfer_hours + sum(self.observation_hours.values())
+                + self.reserved_hours())
 
     def training_factor(self, team: Team) -> float:
         """Share of the week's training this team actually gets."""
@@ -245,6 +261,8 @@ class Engine:
         report = WeekReport(w.year, w.week, spec.month, spec.phase, spec.label)
 
         report.events += self.hooks.events.start_week(self)   # open decisions take their default
+        if hasattr(self.hooks.transfers, "start_week"):
+            self.hooks.transfers.start_week(self)            # the stove league opens
 
         # 1. training, scouting and growth
         scout = self.hooks.scouting
@@ -281,6 +299,7 @@ class Engine:
             report.events += scout.after_week(self, report.user_games(w.user_team_id))
         if one_week:
             self.scouting_hours = 0.0
+        self.transfer_hours = 0.0                            # talks last one week too
 
         # 3. special events
         report.events += self.hooks.events.on_week(self, spec, self.rng)
