@@ -301,3 +301,14 @@ def test_auto_training_toggle_per_player():
     assert eng._assignment(team, p).focus == "speed"
     eng.set_coach_philosophy("strength")
     assert team.policy.philosophy == "strength"
+
+
+def test_observation_reveals_traits_and_costs_training():
+    eng = Engine.new(seed=10)
+    p = eng.world.user_team.roster[0]
+    eng.set_observation(p.id, 6)
+    with pytest.raises(ValueError):
+        eng.set_scouting_hours(5)          # 6 + 5 is over the 10-hour budget
+    assert eng.training_factor(eng.world.user_team) < eng.spec.training_days
+    events = [e for r in eng.run_weeks(3) for e in r.events if e.kind == "trait_revealed"]
+    assert len(p.known_traits) == 3 and len(events) == 3

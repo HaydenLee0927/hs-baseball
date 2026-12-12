@@ -44,6 +44,8 @@ TOURNAMENT_DAYS_BETWEEN_ROUNDS = 2
 
 # One weekly budget of coach time shared by training and scouting.
 COACH_HOURS_PER_WEEK = 10.0
+# Coach hours of watching one of your own players per hidden trait revealed.
+OBSERVE_HOURS_PER_TRAIT = 6.0
 # Share of training efficiency lost when every hour goes to scouting.
 SCOUTING_TRAINING_COST = 0.6
 
@@ -73,6 +75,7 @@ class Engine:
         self.auto_players: set[str] = set()            # always auto, even with a team plan
         self.user_approach = "normal"
         self.scouting_hours = 0.0                      # of COACH_HOURS_PER_WEEK
+        self.observation_hours: dict[str, float] = {}  # own player id -> hours a week watching him
         self.results: list[GameResult] = []            # this school year's games
         if not world.league_rounds:
             self._start_year()
@@ -134,16 +137,57 @@ class Engine:
         Hours spent scouting are hours not spent at practice, so the user's
         team trains less efficiently that week.
         """
-        if not 0 <= hours <= COACH_HOURS_PER_WEEK:
-            raise ValueError(f"scouting hours must be 0-{COACH_HOURS_PER_WEEK:g}")
+        self._check_budget(hours + sum(self.observation_hours.values()))
         self.scouting_hours = hours
+
+    def set_observation(self, player_id: str, hours: float) -> None:
+        """Spend coach hours each week watching one of your own players (선수 관찰).
+        Every OBSERVE_HOURS_PER_TRAIT hours reveal one hidden trait. 0 stops."""
+        if player_id not in {p.id for p in self.world.user_team.roster}:
+            raise KeyError(f"{player_id} is not on the user's team")
+        others = sum(h for pid, h in self.observation_hours.items() if pid != player_id)
+        self._check_budget(self.scouting_hours + others + hours)
+        if hours:
+            self.observation_hours[player_id] = hours
+        else:
+            self.observation_hours.pop(player_id, None)
+
+    @staticmethod
+    def _check_budget(total: float) -> None:
+        if not 0 <= total <= COACH_HOURS_PER_WEEK:
+            raise ValueError(f"coach hours must add up to 0-{COACH_HOURS_PER_WEEK:g} a week")
+
+    def coach_hours_away(self) -> float:
+        """Coach hours not spent at practice this week (scouting + observation)."""
+        return self.scouting_hours + sum(self.observation_hours.values())
 
     def training_factor(self, team: Team) -> float:
         """Share of the week's training this team actually gets."""
         f = self.spec.training_days
         if team.is_user:
-            f *= 1 - SCOUTING_TRAINING_COST * self.scouting_hours / COACH_HOURS_PER_WEEK
+            f *= 1 - SCOUTING_TRAINING_COST * self.coach_hours_away() / COACH_HOURS_PER_WEEK
         return f
+
+    def _observe(self, report: WeekReport) -> None:
+        """Placeholder reveal rule until the scouting design lands: one random
+        unknown trait per OBSERVE_HOURS_PER_TRAIT hours of watching."""
+        team = self.world.user_team
+        by_id = {p.id: p for p in team.roster}
+        for pid, hours in list(self.observation_hours.items()):
+            p = by_id.get(pid)
+            if p is None:                       # graduated or transferred
+                self.observation_hours.pop(pid)
+                continue
+            p.observed_hours += hours
+            while p.observed_hours >= OBSERVE_HOURS_PER_TRAIT:
+                hidden = [k for k in vars(p.con) if k not in p.known_traits]
+                if not hidden:
+                    break
+                p.observed_hours -= OBSERVE_HOURS_PER_TRAIT
+                trait = self.rng.choice(sorted(hidden))
+                p.known_traits.add(trait)
+                report.events.append(Event("trait_revealed", f"{p.name} 관찰 결과: {trait} 파악",
+                                           team.id, p.id, {"trait": trait}))
 
     def _assignment(self, team: Team, p: Player) -> Assignment:
         if team.is_user and p.id not in self.auto_players:
@@ -179,6 +223,7 @@ class Engine:
         # 1. training, scouting and growth
         if self.scouting_hours:
             report.events += self.hooks.scouting.scout_week(self, self.scouting_hours, self.rng)
+        self._observe(report)
         for team in w.teams:
             days = self.training_factor(team)
             for p in team.roster:

@@ -23,6 +23,8 @@ class Constitution:
     eye_talent: float         # 0-1: innate ceiling for plate discipline
     durability: float         # 0-1: resistance to injury from hard work
     potential: float          # 0-1: overall ceiling multiplier
+    speed_talent: float = 0.5   # 0-1: fast-twitch legs; ceiling for speed
+    pull_tendency: float = 0.0  # -1 spray/opposite-field (밀어치기) ... +1 pull (당겨치기)
 
 
 def _clamp(x: float, lo: float, hi: float) -> float:
@@ -45,6 +47,8 @@ def roll_constitution(rng: random.Random, quality: float = 0.5) -> Constitution:
         eye_talent=rng.betavariate(2.2, 2.2),
         durability=rng.betavariate(3, 2),
         potential=potential,
+        speed_talent=rng.betavariate(2, 2),
+        pull_tendency=_clamp(rng.gauss(0, 0.5), -1.0, 1.0),
     )
 
 

@@ -83,27 +83,32 @@ class AdaptiveCoach:
 # The head coach's training philosophy (육성 철학) for auto training: how much
 # each drill is worth to him. "strength" means weight-room work.
 PHILOSOPHIES: dict[str, dict[str, dict[str, float]]] = {
-    "velocity": {      # 구속파
-        "pitcher": {"velocity": 2.2, "strength": 1.0, "stuff": 1.0, "control": 0.6, "pitch": 0.7, "stamina": 0.4},
-        "hitter": {"power": 1.2, "speed": 1.1, "contact": 0.8, "eye": 0.4, "fielding": 0.5, "strength": 0.6},
+    "velocity": {      # 구속파: arm speed and bat speed
+        "pitcher": {"velocity": 2.5, "strength": 1.2, "stuff": 1.0, "control": 0.4, "pitch": 0.5, "stamina": 0.3},
+        "hitter": {"power": 2.0, "speed": 1.6, "strength": 1.0, "contact": 0.5, "eye": 0.3, "fielding": 0.3},
     },
-    "control": {       # 제구파
-        "pitcher": {"control": 1.8, "pitch": 1.2, "velocity": 0.9, "stuff": 0.8, "stamina": 0.6, "strength": 0.3},
-        "hitter": {"contact": 1.3, "eye": 1.3, "power": 0.6, "speed": 0.5, "fielding": 0.6, "strength": 0.2},
+    "control": {       # 제구파: command and the strike zone
+        "pitcher": {"control": 2.2, "pitch": 1.4, "velocity": 0.6, "stuff": 0.6, "stamina": 0.5, "strength": 0.2},
+        "hitter": {"eye": 2.0, "contact": 1.8, "power": 0.4, "speed": 0.3, "fielding": 0.4, "strength": 0.2},
     },
-    "fundamentals": {  # 기본기파
-        "pitcher": {"control": 1.2, "stamina": 1.0, "velocity": 1.0, "stuff": 1.0, "pitch": 0.8, "strength": 0.5},
-        "hitter": {"fielding": 1.3, "contact": 1.1, "eye": 0.8, "speed": 0.8, "power": 0.7, "strength": 0.4},
+    "fundamentals": {  # 기본기파: stamina, defense and contact
+        "pitcher": {"control": 1.3, "stamina": 1.3, "velocity": 1.0, "stuff": 1.0, "pitch": 0.8, "strength": 0.5},
+        "hitter": {"fielding": 2.0, "contact": 1.5, "speed": 1.0, "eye": 0.7, "power": 0.4, "strength": 0.3},
     },
-    "strength": {      # 근력파
-        "pitcher": {"strength": 1.6, "velocity": 1.5, "stuff": 1.2, "stamina": 0.9, "control": 0.5, "pitch": 0.5},
-        "hitter": {"strength": 1.5, "power": 1.5, "contact": 0.8, "speed": 0.4, "eye": 0.4, "fielding": 0.4},
+    "strength": {      # 근력파: weight room first
+        "pitcher": {"strength": 2.0, "velocity": 1.6, "stuff": 1.3, "stamina": 0.8, "control": 0.4, "pitch": 0.4},
+        "hitter": {"strength": 2.0, "power": 2.0, "contact": 0.6, "speed": 0.2, "eye": 0.3, "fielding": 0.3},
     },
 }
 
+
+# Share of the philosophy in a pitcher's auto plan; the rest is balanced (all 1.0).
+PITCHER_PHILOSOPHY_SHARE = 0.5
+
 # What the coach assumes about a trait nobody has scouted yet.
 AVERAGE_TRAITS = {"growth_type": "normal", "frame": 0.5, "spin_tendency": 0.0,
-                  "command_talent": 0.5, "eye_talent": 0.5, "durability": 0.6, "potential": 0.5}
+                  "command_talent": 0.5, "eye_talent": 0.5, "durability": 0.6, "potential": 0.5,
+                  "speed_talent": 0.5, "pull_tendency": 0.0}
 
 
 class AutoCoach:
@@ -147,6 +152,11 @@ class AutoCoach:
             return Assignment("rest")
         b = self.believed(p)
         weights = PHILOSOPHIES[self.philosophy]["pitcher" if p.is_pitcher else "hitter"]
+        if p.is_pitcher:
+            # Pitchers suffer most from a one-note plan, so the coach's
+            # philosophy is softened with a balanced plan (design decision).
+            weights = {k: PITCHER_PHILOSOPHY_SHARE * w + (1 - PITCHER_PHILOSOPHY_SHARE) * 1.0
+                       for k, w in weights.items()}
         room: dict[str, float] = {}
         for drill in weights:
             if drill == "velocity":

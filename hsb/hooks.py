@@ -163,6 +163,8 @@ class AlumniReturn:
             eye_talent=(parent.eye_talent + base.eye_talent) / 2,
             durability=base.durability,
             potential=max(0.05, min(1.0, 0.5 * parent.potential + 0.5 * base.potential)),
+            speed_talent=(parent.speed_talent + base.speed_talent) / 2,
+            pull_tendency=max(-1.0, min(1.0, 0.5 * parent.pull_tendency + 0.5 * base.pull_tendency)),
         )
         pos = g.position if rng.random() < 0.5 else rng.choice(POSITIONS)
         p = generate_player(rng, position=pos, con=con, name=random_name(rng, g.name[0]))

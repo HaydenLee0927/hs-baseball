@@ -97,18 +97,27 @@ Players of the user's school with no assignment of their own are trained by
 and notices fatigue two weeks late. `set_auto(player_id, on)` turns it on or off
 per player, and `set_assignment` makes a player manual again.
 
-`batch formula` measures it as the share of each player's best fixed-plan growth
-it reaches (median, 300 players; design target 75-85%):
+`set_observation(player_id, hours)` spends weekly coach hours watching one of
+your own players (선수 관찰). Every 6 hours reveal one random hidden trait, a
+placeholder until the scouting design lands. Observation and scouting share the
+10-hour budget, and both cut training.
 
-| | velocity | control | fundamentals | strength |
-| --- | --- | --- | --- | --- |
-| pitchers, nothing scouted | 50% | 45% | 66% | 61% |
-| pitchers, all scouted | 60% | 80% | 82% | 66% |
-| hitters, nothing scouted | 79% | 78% | 81% | 84% |
-| hitters, all scouted | 89% | 95% | 92% | 92% |
+`batch formula` measures auto training against each player's best manual plan
+(the best fixed plan or the fitted coach), as the median share of that growth.
+"Matched" is the philosophy that suits the player best, "mismatched" the worst.
+For pitchers, the philosophy is blended 50/50 with a balanced plan.
 
-Pitchers fall below the target until scouted, and fully scouted hitters land
-above it, so these need a tuning pass once the design picks what to tune.
+| 300 players | nothing scouted, matched / mismatched | fully scouted, matched / mismatched |
+| --- | --- | --- |
+| pitchers | 68% / 39% | 84% / 61% |
+| hitters | 85% / 35% | 93% / 71% |
+| design target | 60-75% | ~85% / 65-70% |
+
+Hitters still come in high with a matched coach. Hitter drills are fairly
+interchangeable, so most plans reach similar growth. Hitters now have more
+constitution differences (`speed_talent`, `pull_tendency`: spray hitters can
+raise contact further, pull hitters power), which split the best hitter plans
+more (power first 35%, eye first 34%), but that hasn't been enough yet.
 
 ## The weekly loop
 
@@ -160,21 +169,21 @@ Current results (300 players each, seed 11):
 
 | Pitchers | best for | avg cost (wOBA x1000) |
 | --- | --- | --- |
-| pitches first | 23% | 14.8 |
-| balanced | 23% | 10.3 |
-| control first | 21% | 15.4 |
-| strength + velocity | 20% | 11.3 |
-| velocity first | 10% | 14.2 |
-| stuff first | 3% | 19.6 |
+| control first | 25% | 13.8 |
+| strength + velocity | 23% | 10.7 |
+| pitches first | 21% | 15.8 |
+| balanced | 18% | 10.2 |
+| velocity first | 9% | 13.9 |
+| stuff first | 4% | 19.8 |
 
 | Hitters | best for | avg cost (runs / 600 PA) |
 | --- | --- | --- |
-| eye first | 44% | 3.9 |
-| power first | 29% | 8.3 |
-| contact first | 16% | 8.9 |
-| balanced | 10% | 9.1 |
-| speed first | 1% | 23.8 |
-| defense first | 1% | 14.5 |
+| power first | 35% | 10.3 |
+| eye first | 34% | 5.9 |
+| contact first | 20% | 10.2 |
+| balanced | 7% | 11.0 |
+| speed first | 2% | 24.3 |
+| defense first | 2% | 16.3 |
 
 The best plan depends on the hidden type: big-framed pitchers lean to
 strength + velocity, command-talent pitchers to control first, and frame+

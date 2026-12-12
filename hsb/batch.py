@@ -219,19 +219,32 @@ def cmd_formula(args: argparse.Namespace) -> None:
     cost = st.mean(regret[formula])
 
     # Auto training: share of the best manual plan's improvement it reaches.
-    # Target from the design report: about 75-85%, never a free best answer.
-    print("\nAuto training: growth as a share of each player's best fixed plan "
-          "(median; design target 75-85%):")
-    autos = [k for k in results[0][1] if k.startswith("auto:") or k == "fitted coach"]
+    # "Manual best" = the best of every fixed plan and the fitted coach, a
+    # stand-in for a careful manager. Design targets: 60-75% with nothing
+    # scouted, ~85% fully scouted with a matching coach, 65-70% mismatched.
+    manual = fixed + ["fitted coach"]
+    print("\nAuto training: growth as a share of each player's best manual plan (median):")
+    autos = [k for k in results[0][1] if k.startswith("auto:")]
     for k in autos:
         shares, wins = [], 0
         for _, scores, _ in results:
-            best_fixed = min(scores[f] for f in fixed)
-            gain_best = scores["untrained"] - best_fixed
+            best_manual = min(scores[f] for f in manual)
+            gain_best = scores["untrained"] - best_manual
             if gain_best > 0:
                 shares.append((scores["untrained"] - scores[k]) / gain_best)
-            wins += scores[k] < best_fixed
-        print(f"  {k:<26} {st.median(shares):5.0%}   beat the best fixed plan for {wins / args.n:.0%}")
+            wins += scores[k] < best_manual
+        print(f"  {k:<26} {st.median(shares):5.0%}   beat the best manual plan for {wins / args.n:.0%}")
+    # Per player, the philosophy that suits him best (matched) and worst (mismatched).
+    for tag, label in (("", "nothing scouted"), ("+scouted", "fully scouted")):
+        hi, lo = [], []
+        for _, scores, _ in results:
+            gain_best = scores["untrained"] - min(scores[f] for f in manual)
+            if gain_best <= 0:
+                continue
+            shares = [(scores["untrained"] - scores[f"auto:{ph}{tag}"]) / gain_best for ph in PHILOSOPHIES]
+            hi.append(max(shares))
+            lo.append(min(shares))
+        print(f"  {label}: matched coach {st.median(hi):.0%}, mismatched coach {st.median(lo):.0%}")
 
     print("\nVerdict:", end=" ")
     # 5 wOBA points is about 2.6 runs per 600 PA.

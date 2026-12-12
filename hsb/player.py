@@ -85,6 +85,7 @@ class Player:
     legend_id: str | None = None
     arm_slot: str = "three_quarter"   # one of ARM_SLOTS
     known_traits: set[str] = field(default_factory=set)  # constitution fields scouting has revealed
+    observed_hours: float = 0.0  # coach hours spent watching him toward the next reveal
     origin: str = "random"      # random / legend / sibling / son / transfer
     school_id: str = ""
     joined_week: int = 0        # absolute week index when he joined this school
@@ -105,17 +106,20 @@ class Player:
         return 35 + 40 * self.con.frame + 20 * self.con.durability
 
     def contact_cap(self) -> float:
-        return 35 + 60 * self.con.potential
+        # Spray hitters (pull_tendency < 0) can raise contact further, pull hitters power.
+        return 35 + 60 * self.con.potential - 18 * self.con.pull_tendency
 
     def power_cap(self) -> float:
-        return 25 + (self.weight_kg - 55) * 1.1 + 40 * self.con.frame * (0.5 + self.con.potential)
+        return (25 + (self.weight_kg - 55) * 1.1 + 40 * self.con.frame * (0.5 + self.con.potential)
+                + 20 * self.con.pull_tendency)
 
     def eye_cap(self) -> float:
         return 30 + 65 * self.con.eye_talent
 
     def speed_cap(self) -> float:
         # Heavier bodies are slower, so strength work has a cost for runners.
-        return 45 + 45 * self.con.potential - max(0.0, self.weight_kg - 75) * 0.6
+        return (40 + 25 * self.con.potential + 35 * self.con.speed_talent
+                - max(0.0, self.weight_kg - 75) * 0.6)
 
     def fielding_cap(self) -> float:
         return 40 + 55 * self.con.potential
