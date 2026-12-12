@@ -19,6 +19,12 @@ line to stdin and reads one JSON reply per line from stdout:
                                   {"live": true, "events": [...], "decision": {...}} at each
                                   key moment, else the normal advance reply plus "events"
     {"cmd": "decide", "choice": "bunt"}   -> answer the pending decision, same replies
+    {"cmd": "manager_options"} -> stats and backgrounds for making the manager (origins)
+    {"cmd": "offers", "seed": null, "manager": {"name": "", "background": "pro", "points": {...}}}
+                               -> the job offers from this world's schools, and the seed used
+    {"cmd": "new", "seed": 5, "manager": {...}, "offer": 0, "school_name": "", "ironman": false}
+                               -> take over that school (without manager/offer: a plain world)
+    {"cmd": "intro"}           -> appointment scene, first squad, first goal (origins.intro)
     {"cmd": "quit"}
 
 Saves go to --saves-dir. Every advance also writes the "auto" slot (in ironman
@@ -37,6 +43,7 @@ import zlib
 
 from .calendar import CALENDAR, TOURNAMENTS
 from .engine import COACH_HOURS_PER_WEEK, Engine
+from . import origins
 from .game import GameResult
 from .live import LiveWeek
 from .player import Player
@@ -155,7 +162,7 @@ def state(engine: Engine) -> dict:
         "drills": {k: d.label for k, d in DRILLS.items()},
         "pitcher_drills": PITCHER_DRILLS, "hitter_drills": HITTER_DRILLS,
         "phase": spec.phase, "standings": standings(engine), "history": w.history,
-        "results": season_results(engine),
+        "results": season_results(engine), "first_goal": origins.goal_status(engine),
         "roster": [player_row(engine, p) for p in
                    sorted(team.roster, key=lambda p: (not p.is_pitcher, -p.grade, p.name))],
     }
@@ -243,18 +250,32 @@ def ceremony(engine: Engine, report) -> dict | None:
     return None
 
 
+def new_seed() -> int:
+    return random.SystemRandom().randrange(1, 2**31)
+
+
+def manager_from(msg: dict) -> dict:
+    m = msg.get("manager") or {}
+    return origins.make_manager(m.get("name", ""), m.get("background", ""), m.get("points", {}))
+
+
 class Session:
     """The engine being played plus how it is saved."""
 
     def __init__(self, saves_dir: str, seed: int | None = None, ironman: bool = False):
         self.saves_dir = saves_dir
         self.live: LiveWeek | None = None   # a week being watched, paused at a decision
+        self.goal_before: str | None = None  # first-goal state before this week, for its news line
         self.new_game(seed, ironman)
 
-    def new_game(self, seed: int | None, ironman: bool) -> None:
+    def new_game(self, seed: int | None, ironman: bool, manager: dict | None = None,
+                 offer: int | None = None, school_name: str | None = None) -> None:
         if seed is None:
-            seed = random.SystemRandom().randrange(1, 2**31)
-        self.engine = Engine.new(seed=seed)
+            seed = new_seed()
+        if manager is None or offer is None:
+            self.engine = Engine.new(seed=seed)
+        else:
+            self.engine = origins.new_engine(seed, manager, offer, school_name)
         self.ironman = ironman
 
     def autosave(self) -> None:
@@ -285,6 +306,9 @@ def week_reply(session: Session, report) -> dict:
     user_games = report.user_games(uid)
     games = [f"{g.away_name} {g.away_runs} : {g.home_runs} {g.home_name}" for g in user_games]
     news = [e.text for e in report.events if e.team_id in (None, uid)]
+    goal = origins.goal_status(engine)
+    if goal and goal["state"] != session.goal_before:
+        news.append(f"첫 목표 {'달성' if goal['state'] == 'done' else '실패'}: {goal['text']}")
     tour = None
     if report.tournament is not None:
         t = report.tournament
@@ -315,6 +339,7 @@ def handle(session: Session, msg: dict) -> dict:
         session.live.answer(msg.get("choice"))
         return live_reply(session)
     if cmd == "advance" and msg.get("live"):
+        session.goal_before = (origins.goal_status(engine) or {}).get("state")
         session.live = LiveWeek(engine, stops=msg.get("stops", True))
         return live_reply(session)
     if cmd == "state":
@@ -329,6 +354,14 @@ def handle(session: Session, msg: dict) -> dict:
     if cmd == "scout_config":
         engine.hooks.scouting.set_config(**{k: v for k, v in msg.items() if k != "cmd"})
         return scout(engine)
+    if cmd == "manager_options":
+        return origins.manager_options()
+    if cmd == "offers":
+        seed = msg.get("seed") or new_seed()
+        manager = manager_from(msg)
+        return {"seed": seed, "manager": manager, "offers": origins.offers(seed, manager)}
+    if cmd == "intro":
+        return origins.intro(engine)
     if cmd == "saves":
         return {"slots": list_slots(session.saves_dir), "ironman": session.ironman}
     if cmd == "save":
@@ -337,7 +370,9 @@ def handle(session: Session, msg: dict) -> dict:
         session.load(str(msg["slot"]))
         return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "new":
-        session.new_game(msg.get("seed"), bool(msg.get("ironman", False)))
+        manager = manager_from(msg) if "manager" in msg else None
+        session.new_game(msg.get("seed"), bool(msg.get("ironman", False)),
+                         manager, msg.get("offer"), msg.get("school_name"))
         session.autosave()
         return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "assign":
@@ -345,6 +380,7 @@ def handle(session: Session, msg: dict) -> dict:
             msg["focus"], msg.get("intensity", "normal"), msg.get("pitch")))
         return {}
     if cmd == "advance":
+        session.goal_before = (origins.goal_status(engine) or {}).get("state")
         return week_reply(session, engine.advance_week())
     raise ValueError(f"unknown command {cmd!r}")
 
