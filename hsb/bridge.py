@@ -5,7 +5,8 @@ line to stdin and reads one JSON reply per line from stdout:
 
     {"cmd": "state"}
     {"cmd": "assign", "player_id": "p1a2b", "focus": "pitch", "pitch": "slider"}
-    {"cmd": "advance"}
+    {"cmd": "advance"}         -> games, box scores, news, tournament, new state
+    {"cmd": "schedule"}        -> the 52-week calendar
     {"cmd": "quit"}
 
 Every reply is {"ok": true, ...} or {"ok": false, "error": "..."}.
@@ -16,13 +17,28 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import zlib
 
+from .calendar import CALENDAR, TOURNAMENTS
 from .engine import Engine
+from .game import GameResult
 from .player import Player
 from .training import DRILLS, Assignment
 
 PITCHER_DRILLS = ("velocity", "stuff", "control", "stamina", "pitch", "strength", "rest")
 HITTER_DRILLS = ("contact", "power", "eye", "speed", "fielding", "strength", "rest")
+
+
+def look(p: Player) -> dict:
+    """Portrait part ids. Placeholder until the engine stores appearance itself.
+
+    Face, skin and hair follow the family, so a graduate's younger brother or son
+    looks related. The client maps each id to art/<style>/<part>/<id>.png.
+    """
+    fam = zlib.crc32((p.family_id or p.id).encode())
+    own = zlib.crc32(p.id.encode())
+    return {"skin": f"{fam % 3}{fam // 3 % 3}", "hair": f"{fam // 9 % 4}{fam // 36 % 3}",
+            "eyes": str(own % 4), "mouth": str(own // 4 % 3), "cap": "0"}
 
 
 def player_row(engine: Engine, p: Player) -> dict:
@@ -37,8 +53,54 @@ def player_row(engine: Engine, p: Player) -> dict:
         "contact": r(p.contact), "power": r(p.power), "eye": r(p.eye),
         "speed": r(p.speed), "fielding": r(p.fielding),
         "fatigue": r(p.fatigue), "morale": r(p.morale), "injury_weeks": p.injury_weeks,
-        "origin": p.origin,
+        "origin": p.origin, "look": look(p),
         "plan": {"focus": a.focus, "intensity": a.intensity, "pitch": a.pitch},
+    }
+
+
+def standings(engine: Engine) -> dict:
+    """User region's table for each weekend league, best first."""
+    w = engine.world
+    region = w.user_team.region
+    ids = [t.id for t in w.region_teams(region)]
+    out = {}
+    for league, by_region in w.standings.items():
+        table = by_region.get(region)
+        if table is None:
+            continue
+        rows = []
+        for tid in table.order(ids):
+            rec = table.records.get(tid)
+            rows.append({"id": tid, "name": w.team(tid).name, "is_user": tid == w.user_team_id,
+                         "w": rec.w if rec else 0, "l": rec.l if rec else 0, "t": rec.t if rec else 0,
+                         "rs": rec.rs if rec else 0, "ra": rec.ra if rec else 0})
+        out[league] = rows
+    return out
+
+
+def schedule() -> list[dict]:
+    return [{"week": s.week, "month": s.month, "phase": s.phase, "label": s.label,
+             "event": s.event} for s in CALENDAR]
+
+
+def box_score(g: GameResult, uid: str) -> dict:
+    home = g.home_id == uid
+    opp = g.away_id if home else g.home_id
+    us, them = (g.home_runs, g.away_runs) if home else (g.away_runs, g.home_runs)
+    bat = [{"name": b.name, "ab": b.ab, "h": b.h, "hr": b.hr, "rbi": b.rbi, "bb": b.bb, "k": b.k}
+           for b in g.batting.get(uid, [])]
+    pit = [{"name": x.name, "ip": x.innings, "h": x.hits, "r": x.runs, "bb": x.bb, "k": x.k,
+            "pitches": x.pitches} for x in g.pitching.get(uid, [])]
+    return {
+        "opponent": g.home_name if not home else g.away_name, "home": home,
+        "us": us, "them": them, "result": "W" if us > them else "L" if us < them else "T",
+        "innings": g.innings, "called": g.called,
+        # away team bats first, so it is the top row of the line score
+        "line": [{"name": g.away_name, "runs": g.line_score.get(g.away_id, []), "total": g.away_runs,
+                  "is_user": not home},
+                 {"name": g.home_name, "runs": g.line_score.get(g.home_id, []), "total": g.home_runs,
+                  "is_user": home}],
+        "batting": bat, "pitching": pit, "opponent_id": opp,
     }
 
 
@@ -49,6 +111,7 @@ def state(engine: Engine) -> dict:
         "year": w.year, "week": w.week, "month": spec.month, "label": spec.label,
         "drills": {k: d.label for k, d in DRILLS.items()},
         "pitcher_drills": PITCHER_DRILLS, "hitter_drills": HITTER_DRILLS,
+        "phase": spec.phase, "standings": standings(engine), "history": w.history,
         "roster": [player_row(engine, p) for p in
                    sorted(team.roster, key=lambda p: (not p.is_pitcher, -p.grade, p.name))],
     }
@@ -58,6 +121,8 @@ def handle(engine: Engine, msg: dict) -> dict:
     cmd = msg.get("cmd")
     if cmd == "state":
         return state(engine)
+    if cmd == "schedule":
+        return {"weeks": schedule(), "tournaments": {k: v["name"] for k, v in TOURNAMENTS.items()}}
     if cmd == "assign":
         engine.set_assignment(msg["player_id"], Assignment(
             msg["focus"], msg.get("intensity", "normal"), msg.get("pitch")))
@@ -65,10 +130,16 @@ def handle(engine: Engine, msg: dict) -> dict:
     if cmd == "advance":
         report = engine.advance_week()
         uid = engine.world.user_team_id
-        games = [f"{g.away_name} {g.away_runs} : {g.home_runs} {g.home_name}"
-                 for g in report.user_games(uid)]
+        user_games = report.user_games(uid)
+        games = [f"{g.away_name} {g.away_runs} : {g.home_runs} {g.home_name}" for g in user_games]
         news = [e.text for e in report.events if e.team_id in (None, uid)]
-        return {"games": games, "news": news, "state": state(engine)}
+        tour = None
+        if report.tournament is not None:
+            t = report.tournament
+            tour = {"name": t.name, "champion": t.champion.name,
+                    "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
+        return {"label": report.label, "games": games, "news": news, "tournament": tour,
+                "box": [box_score(g, uid) for g in user_games], "state": state(engine)}
     raise ValueError(f"unknown command {cmd!r}")
 
 

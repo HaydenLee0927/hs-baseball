@@ -28,3 +28,19 @@ def test_bridge_speaks_utf8_under_korean_windows_locale():
                           input=b'{"cmd": "state"}\n', capture_output=True, timeout=60)
     reply = json.loads(proc.stdout.decode("utf-8"))
     assert reply["ok"] and reply["school"].endswith("고")
+
+
+def test_bridge_week_loop_data():
+    cmds = [{"cmd": "schedule"}, {"cmd": "advance"}]
+    proc = subprocess.run([sys.executable, "-m", "hsb.bridge", "--seed", "3"], cwd=ROOT,
+                          input="".join(json.dumps(c) + "\n" for c in cmds),
+                          capture_output=True, text=True, timeout=60)
+    sched, adv = [json.loads(l) for l in proc.stdout.splitlines()]
+    assert len(sched["weeks"]) == 52
+    box = adv["box"][0]                       # week 0 is a league round
+    assert box["result"] in "WLT"
+    assert sorted(r["total"] for r in box["line"]) == sorted([box["us"], box["them"]])
+    table = adv["state"]["standings"]["league1"]
+    assert sum(r["is_user"] for r in table) == 1 and sum(r["w"] + r["l"] + r["t"] for r in table) == len(table)
+    look = adv["state"]["roster"][0]["look"]
+    assert set(look) == {"skin", "hair", "eyes", "mouth", "cap"}
