@@ -312,3 +312,21 @@ def test_observation_reveals_traits_and_costs_training():
     assert eng.training_factor(eng.world.user_team) < eng.spec.training_days
     events = [e for r in eng.run_weeks(3) for e in r.events if e.kind == "trait_revealed"]
     assert len(p.known_traits) == 3 and len(events) == 3
+
+
+def test_auto_training_can_be_turned_back_on_and_off_keeps_the_drill():
+    eng = Engine.new(seed=3)
+    team = eng.world.user_team
+    p = team.roster[0]
+    assert eng.is_auto(p.id)                          # new teams start on auto
+    auto_drill = eng._assignment(team, p)
+    eng.set_auto(p.id, False)
+    assert not eng.is_auto(p.id)
+    assert eng._assignment(team, p) == auto_drill     # off keeps this week's menu
+    eng.set_assignment(p.id, Assignment("rest"))
+    eng.set_auto(p.id, True)                          # back on after a manual pick
+    assert eng.is_auto(p.id) and p.id not in eng.user_plan
+    eng.set_all_auto(False)
+    assert not any(eng.is_auto(q.id) for q in team.roster)
+    eng.set_all_auto(True)
+    assert all(eng.is_auto(q.id) for q in team.roster)
