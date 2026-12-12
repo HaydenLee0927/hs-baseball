@@ -562,9 +562,10 @@ class Engine:
         """End of school year: reputation, pro seasons, grades up, freshmen in."""
         w = self.world
         self._update_reputation()
+        pro = self.hooks.pro_career
         for g in w.graduates:
-            if g.draft_round is not None:
-                g.pro_seasons.append(self.hooks.pro_career.season_line(g, self.rng))
+            if g.draft_round is not None and not pro.retired(g):
+                g.pro_seasons.append(pro.season_line(g, self.rng))
         w.year += 1
         w.week = 0
         for team in w.teams:
