@@ -2,7 +2,8 @@
 
 File layout (one file per slot, `<slot>.hsbsave`):
     line 1   JSON header: {"format": "hsb-save", "version": N, "meta": {...}}
-    rest     pickled Engine (world + RNG state)
+    rest     pickled Engine (world + RNG state), zlib-compressed when the
+             header says "compress": "zlib" (saves before that are raw pickle)
 
 The header is plain JSON so the slot list can be shown without unpickling a
 whole world. Writes are crash-safe: temp file + fsync, the previous save is
@@ -19,6 +20,7 @@ import json
 import os
 import pickle
 import re
+import zlib
 from pathlib import Path
 from typing import Callable
 
@@ -111,13 +113,13 @@ def save_slot(folder: str | os.PathLike, slot: str, engine: Engine, extra: dict 
     path = _path(folder, slot)
     path.parent.mkdir(parents=True, exist_ok=True)
     meta = describe(engine, extra)
-    header = json.dumps({"format": "hsb-save", "version": SAVE_VERSION, "meta": meta},
-                        ensure_ascii=False)
+    header = json.dumps({"format": "hsb-save", "version": SAVE_VERSION, "compress": "zlib",
+                         "meta": meta}, ensure_ascii=False)
     tmp = path.with_suffix(SUFFIX + ".tmp")
     try:
         with open(tmp, "wb") as f:
             f.write(header.encode("utf-8") + b"\n")
-            pickle.dump(engine, f, protocol=pickle.HIGHEST_PROTOCOL)
+            f.write(zlib.compress(pickle.dumps(engine, protocol=pickle.HIGHEST_PROTOCOL), 6))
             f.flush()
             os.fsync(f.fileno())
         if path.exists():
@@ -147,7 +149,10 @@ def load_slot(folder: str | os.PathLike, slot: str) -> tuple[Engine, dict]:
                 v = int(head["version"])
                 if v > SAVE_VERSION:
                     raise SaveError("더 새로운 버전의 게임에서 만든 저장입니다.")
-                engine = pickle.load(f)
+                if head.get("compress") == "zlib":
+                    engine = pickle.loads(zlib.decompress(f.read()))
+                else:
+                    engine = pickle.load(f)
             while v < SAVE_VERSION:
                 if v not in MIGRATIONS:
                     raise SaveError(f"이전 버전(v{v}) 저장은 이 버전에서 불러올 수 없습니다.")

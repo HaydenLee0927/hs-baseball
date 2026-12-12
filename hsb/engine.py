@@ -29,7 +29,7 @@ from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec, is_quiet
 from .competitions import KnockoutResult, Standings, round_robin_rounds, run_knockout
 from .draft import go_to_college, run_draft
 from .game import GameResult, play_game
-from .hooks import Event, Hooks
+from .hooks import AlumniReturn, Event, Hooks
 from .player import Player
 from .stats import add_game
 from .team import Team
@@ -568,6 +568,7 @@ class Engine:
                 g.pro_seasons.append(pro.season_line(g, self.rng))
         w.year += 1
         w.week = 0
+        self._forget_old_graduates()
         for team in w.teams:
             for p in team.roster:
                 p.grade += 1
@@ -583,6 +584,20 @@ class Engine:
         if hasattr(self.hooks.scouting, "new_year"):
             self.hooks.scouting.new_year(self)
         report.events += self.coaching.new_year(self)
+
+    def _forget_old_graduates(self) -> None:
+        """Drop graduates nothing reads any more, so long careers keep small saves:
+        past the son window of AlumniReturn, never drafted, not legends, and from
+        a school the manager never led. Every other record stays."""
+        alumni = next((r for r in self.hooks.recruits if isinstance(r, AlumniReturn)), None)
+        if alumni is None:
+            return
+        w = self.world
+        last_son = w.year + 1 - alumni.son_after_years - alumni.SON_WINDOW_YEARS   # next class's window
+        led = {s.school_id for s in self.career.stints} | {w.user_team_id}
+        w.graduates = [g for g in w.graduates
+                       if g.year > last_son or g.school_id in led or g.draft_round is not None
+                       or g.legend_id is not None]
 
     def _start_year(self) -> None:
         w = self.world

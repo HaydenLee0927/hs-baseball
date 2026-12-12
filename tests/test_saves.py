@@ -73,3 +73,18 @@ def test_bad_slot_names_are_refused(tmp_path):
     for bad in ("../x", "auto", ""):
         with pytest.raises(saves.SaveError):
             handle(s, {"cmd": "save", "slot": bad})
+
+
+def test_saves_are_compressed_and_old_uncompressed_saves_still_load(tmp_path):
+    import pickle
+    s = Session(str(tmp_path), seed=4)
+    advance(s, 2)
+    handle(s, {"cmd": "save", "slot": "1"})
+    raw = len(pickle.dumps(s.engine, protocol=pickle.HIGHEST_PROTOCOL))
+    assert (tmp_path / "1.hsbsave").stat().st_size < raw / 2
+    before = json.loads(json.dumps(state(s.engine)))
+    header = json.dumps({"format": "hsb-save", "version": saves.SAVE_VERSION,
+                         "meta": saves.describe(s.engine)})              # written before compression
+    (tmp_path / "old.hsbsave").write_bytes(header.encode() + b"\n" + pickle.dumps(s.engine))
+    engine, _ = saves.load_slot(tmp_path, "old")
+    assert json.loads(json.dumps(state(engine))) == before
