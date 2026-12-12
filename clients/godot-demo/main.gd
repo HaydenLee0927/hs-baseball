@@ -20,11 +20,12 @@ const PITCH_KO := {"slider": "슬라이더", "curve": "커브", "cutter": "커�
 	"sinker": "투심", "changeup": "체인지업", "splitter": "스플리터"}
 const POS_KO := {"P": "투수", "C": "포수", "1B": "1루", "2B": "2루", "3B": "3루",
 	"SS": "유격", "LF": "좌익", "CF": "중견", "RF": "우익"}
+const ARM_SLOT_KO := {"over": "오버핸드", "three_quarter": "스리쿼터", "side": "사이드암", "under": "언더핸드"}
 const ORIGIN_KO := {"random": "일반 입학", "legend": "전설 유망주", "sibling": "졸업생 동생",
 	"son": "졸업생 아들", "transfer": "전학생"}
-const PITCHER_COLS := [["이름", 96], ["학년", 40], ["투", 30], ["구속", 50], ["구위", 44],
+const PITCHER_COLS := [["", 30], ["이름", 96], ["학년", 40], ["투", 30], ["구속", 50], ["구위", 44],
 	["제구", 44], ["스태", 44], ["주무기", 108], ["피로", 44], ["이번 주 훈련", 0]]
-const HITTER_COLS := [["이름", 96], ["학년", 40], ["위치", 44], ["컨택", 44], ["파워", 44],
+const HITTER_COLS := [["", 30], ["이름", 96], ["학년", 40], ["위치", 44], ["컨택", 44], ["파워", 44],
 	["선구", 44], ["주력", 44], ["수비", 44], ["피로", 44], ["이번 주 훈련", 0]]
 
 var title_font: Font
@@ -35,6 +36,8 @@ var _io: FileAccess
 var _pid := -1
 
 var state := {}
+var schedule := []          # 52 weeks, from the bridge
+var results_by_week := {}   # week -> our box scores, for the season screen
 var group := "pitcher"
 var selected_id := ""
 var tab_index := 0
@@ -49,6 +52,12 @@ var detail_name: Label
 var detail_info: Label
 var tabs: TabContainer
 var log_text: RichTextLabel
+var detail_portrait: Portrait
+var roster_view: Control
+var season_view
+var result_popup
+var view_buttons := {}
+var timeline: HBoxContainer
 
 
 func _ready() -> void:
@@ -67,6 +76,7 @@ func _ready() -> void:
 		_show_error("엔진은 시작됐지만 응답이 없습니다. Godot 출력 창의 오류를 확인하세요.")
 		_run_automation()
 		return
+	schedule = _call({"cmd": "schedule"}).get("weeks", [])
 	_render()
 	_log("[color=#6b6155]엔진 연결됨. 훈련을 정하고 '한 주 진행'을 누르세요.[/color]")
 	_run_automation()
@@ -241,7 +251,13 @@ func _build_ui() -> void:
 	hb.add_child(titles)
 	school_label = _label("", 34, Color("#f6f1e6"), title_font)
 	titles.add_child(school_label)
-	titles.add_child(_label("Godot 데모: 실제 파이썬 엔진(hsb)에 연결된 주간 훈련 화면", 14, Color(0.96, 0.94, 0.9, 0.85)))
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 6)
+	titles.add_child(nav)
+	for v in [["roster", "선수단"], ["season", "시즌"]]:
+		var b := _toggle(v[1], _set_view.bind(v[0]), true)
+		nav.add_child(b)
+		view_buttons[v[0]] = b
 	var wk := PanelContainer.new()
 	wk.add_theme_stylebox_override("panel", _box(DIRT, Color.TRANSPARENT, 8, 10))
 	wk.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -250,7 +266,19 @@ func _build_ui() -> void:
 	wk.add_child(week_label)
 	var adv := _button("한 주 진행  ▶", HI, INK, _on_advance)
 	adv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	adv.tooltip_text = "단축키: Space"
 	hb.add_child(adv)
+	var skip := _button("다음 경기까지  ▶▶", Color.TRANSPARENT, Color("#f6f1e6"), _advance_to_next_game)
+	skip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(skip)
+
+	# season timeline: one cell per week, coloured by phase
+	var tl := PanelContainer.new()
+	tl.add_theme_stylebox_override("panel", _box(GRASS.darkened(0.25), Color.TRANSPARENT, 0, 6))
+	root.add_child(tl)
+	timeline = HBoxContainer.new()
+	timeline.add_theme_constant_override("separation", 2)
+	tl.add_child(_pad(timeline, 10, 0))
 
 	# body
 	var body := HBoxContainer.new()
@@ -261,7 +289,17 @@ func _build_ui() -> void:
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 14)
 	root.add_child(margin)
-	margin.add_child(body)
+	var views := VBoxContainer.new()
+	margin.add_child(views)
+	roster_view = body
+	views.add_child(body)
+	season_view = preload("res://season_view.gd").new()
+	season_view.build(self)
+	season_view.hide()
+	views.add_child(season_view)
+	result_popup = preload("res://result_popup.gd").new()
+	add_child(result_popup)
+	result_popup.build(self)
 
 	# left column: roster + log
 	var left := VBoxContainer.new()
@@ -284,18 +322,7 @@ func _build_ui() -> void:
 	h2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rhead.add_child(h2)
 	for g in [["pitcher", "투수"], ["hitter", "야수"]]:
-		var gb := Button.new()
-		gb.text = g[1]
-		gb.toggle_mode = true
-		gb.custom_minimum_size = Vector2(64, 34)
-		gb.add_theme_stylebox_override("normal", _box(BG, LINE, 6, 6, 1))
-		gb.add_theme_stylebox_override("hover", _box(SEL, LINE, 6, 6, 1))
-		gb.add_theme_stylebox_override("pressed", _box(GRASS, GRASS, 6, 6, 1))
-		gb.add_theme_stylebox_override("hover_pressed", _box(GRASS, GRASS, 6, 6, 1))
-		gb.add_theme_color_override("font_pressed_color", Color.WHITE)
-		gb.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
-		gb.add_theme_font_override("font", bold_font)
-		gb.pressed.connect(_set_group.bind(g[0]))
+		var gb := _toggle(g[1], _set_group.bind(g[0]))
 		rhead.add_child(gb)
 		group_buttons[g[0]] = gb
 	rv.add_child(_rule())
@@ -335,9 +362,19 @@ func _build_ui() -> void:
 	dv.add_theme_constant_override("separation", 0)
 	var inset := _pad(dv, 1, 1)
 	right.add_child(inset)
+	var who_row := HBoxContainer.new()
+	who_row.add_theme_constant_override("separation", 12)
+	dv.add_child(_pad(who_row, 14, 10))
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", _box(SEL, LINE, 8, 2, 1))
+	who_row.add_child(frame)
+	detail_portrait = Portrait.new()
+	detail_portrait.custom_minimum_size = Vector2(72, 72)
+	frame.add_child(detail_portrait)
 	var who := VBoxContainer.new()
+	who.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	who.add_theme_constant_override("separation", 0)
-	dv.add_child(_pad(who, 14, 10))
+	who_row.add_child(who)
 	detail_name = _label("", 28, INK, title_font)
 	who.add_child(detail_name)
 	detail_info = _label("", 14, MUTED)
@@ -346,6 +383,30 @@ func _build_ui() -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.tab_changed.connect(func(i): tab_index = i)
 	dv.add_child(tabs)
+
+
+func _toggle(text: String, cb: Callable, on_dark := false) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.toggle_mode = true
+	b.custom_minimum_size = Vector2(64, 34)
+	var off_bg := Color(1, 1, 1, 0.12) if on_dark else BG
+	var off_line := Color(1, 1, 1, 0.3) if on_dark else LINE
+	var on_bg := HI if on_dark else GRASS
+	b.add_theme_stylebox_override("normal", _box(off_bg, off_line, 6, 6, 1))
+	b.add_theme_stylebox_override("hover", _box(off_bg.lightened(0.1), off_line, 6, 6, 1))
+	b.add_theme_stylebox_override("pressed", _box(on_bg, on_bg, 6, 6, 1))
+	b.add_theme_stylebox_override("hover_pressed", _box(on_bg, on_bg, 6, 6, 1))
+	b.add_theme_stylebox_override("focus", _box(Color.TRANSPARENT, HI, 6, 6, 2))
+	var off_fg := Color("#f6f1e6") if on_dark else INK
+	var on_fg := INK if on_dark else Color.WHITE
+	for st in ["font_color", "font_hover_color", "font_focus_color"]:
+		b.add_theme_color_override(st, off_fg)
+	b.add_theme_color_override("font_pressed_color", on_fg)
+	b.add_theme_color_override("font_hover_pressed_color", on_fg)
+	b.add_theme_font_override("font", bold_font)
+	b.pressed.connect(cb)
+	return b
 
 
 func _panel() -> PanelContainer:
@@ -395,11 +456,32 @@ func _render() -> void:
 	week_label.text = "%d년 %s · %s" % [state["year"], state["month"], state["label"]]
 	for g in group_buttons:
 		group_buttons[g].button_pressed = (g == group)
+	for v in view_buttons:
+		view_buttons[v].button_pressed = (v == "season") == season_view.visible
+	_render_timeline()
+	if season_view.visible:
+		season_view.refresh()
 	var players := _players()
 	if _find(selected_id).is_empty() or _find(selected_id)["is_pitcher"] != (group == "pitcher"):
 		selected_id = players[0]["id"] if players.size() else ""
 	_render_roster(players)
 	_render_detail()
+
+
+func _render_timeline() -> void:
+	for c in timeline.get_children():
+		c.queue_free()
+	for s in schedule:
+		var cell := ColorRect.new()
+		var now: bool = s["week"] == state["week"]
+		cell.color = HI if now else Color(season_view.PHASE_COLOR.get(s["phase"], "#8d8478"))
+		if s["week"] < state["week"]:
+			cell.color = cell.color.darkened(0.45)
+		cell.custom_minimum_size = Vector2(0, 12 if now else 8)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cell.tooltip_text = "%s · %s" % [s["month"], s["label"]]
+		timeline.add_child(cell)
 
 
 func _render_roster(players: Array) -> void:
@@ -438,6 +520,10 @@ func _row(p: Dictionary) -> Control:
 		row.add_child(bar)
 		bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var d: Dictionary = last_deltas.get(p["id"], {})
+	var face := Portrait.new()
+	face.custom_minimum_size = Vector2(30, 30)
+	face.set_look(p["look"])
+	h.add_child(face)
 	h.add_child(_label(p["name"], 15, INK, bold_font, 96))
 	h.add_child(_label("%d" % p["grade"], 15, INK, null, 40))
 	if p["is_pitcher"]:
@@ -527,8 +613,11 @@ func _render_detail() -> void:
 	if p.is_empty():
 		return
 	detail_name.text = p["name"]
+	detail_portrait.set_look(p["look"])
 	var hand := ("좌" if p["throws"] == "L" else "우") + "투" + ("좌" if p["bats"] == "L" else "우") + "타"
 	detail_info.text = "%d학년 · %s · %s · %dcm %dkg" % [p["grade"], POS_KO.get(p["position"], p["position"]), hand, roundi(p["height_cm"]), roundi(p["weight_kg"])]
+	if p["is_pitcher"]:
+		detail_info.text += " · " + ARM_SLOT_KO.get(p.get("arm_slot", ""), "스리쿼터")
 	var d: Dictionary = last_deltas.get(p["id"], {})
 
 	var ab := _tab_page("능력치")
@@ -630,6 +719,18 @@ func _bar_row(label: String, v: float, lo: float, hi: float, delta := 0.0, shown
 
 
 # ---------------------------------------------------------------- input
+func _set_view(v: String) -> void:
+	roster_view.visible = v == "roster"
+	season_view.visible = v == "season"
+	_render()
+
+
+func _unhandled_key_input(ev: InputEvent) -> void:
+	if ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible:
+		_on_advance()
+		get_viewport().set_input_as_handled()
+
+
 func _set_group(g: String) -> void:
 	group = g
 	tab_index = 0
@@ -659,14 +760,35 @@ func _on_plan_selected(index: int, id: String, opt: OptionButton) -> void:
 
 
 func _on_advance() -> void:
+	var reply := _advance()
+	if not reply.is_empty() and (reply["box"].size() or reply["tournament"] != null):
+		result_popup.show_week(reply)
+
+
+## Skip quiet weeks: advance until a week with our game, news or a tournament (at most 12).
+func _advance_to_next_game() -> void:
+	for i in 12:
+		var reply := _advance()
+		if reply.is_empty():
+			return
+		if reply["box"].size() or reply["news"].size() or reply["tournament"] != null:
+			if reply["box"].size() or reply["tournament"] != null:
+				result_popup.show_week(reply)
+			return
+
+
+func _advance() -> Dictionary:
 	var before := {}
 	for p in state["roster"]:
 		before[p["id"]] = p
 	var label: String = state["label"]
+	var played_week: int = state["week"]
 	var reply := _call({"cmd": "advance"})
 	if reply.is_empty():
-		return
+		return {}
 	state = reply["state"]
+	if reply["box"].size():
+		results_by_week[played_week] = reply["box"]
 	last_deltas = {}
 	var lines := []
 	var order: Array = _players() + state["roster"].filter(func(q): return q["is_pitcher"] != (group == "pitcher"))
@@ -700,6 +822,7 @@ func _on_advance() -> void:
 	for l in lines:
 		_log("· " + l)
 	_render()
+	return reply
 
 
 func _log(text: String) -> void:
@@ -727,6 +850,12 @@ func _run_automation() -> void:
 		opt.free()
 	for i in int(args.get("weeks", "0")):
 		_on_advance()
+	for i in int(args.get("skips", "0")):
+		_advance_to_next_game()
+	if not args.has("popup"):
+		result_popup.close()
+	if args.get("view", "") == "season":
+		_set_view("season")
 	var players := _players()
 	var idx := int(args.get("select", "0"))
 	if idx < players.size():
