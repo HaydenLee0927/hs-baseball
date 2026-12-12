@@ -135,3 +135,24 @@ def test_knockout_has_champion():
     res = run_knockout("t", eng.world.teams[:13], 0, simple_play(random.Random(1)))
     assert res.champion in eng.world.teams[:13]
     assert res.rounds_reached[res.champion.id] == 4
+
+
+def test_steals_and_errors_happen(year_engine):
+    _, reports = year_engine
+    games = [g for r in reports for g in r.games]
+    sb = sum(bl.sb for g in games for lines in g.batting.values() for bl in lines)
+    errors = sum(sum(g.errors.values()) for g in games)
+    assert sb > 0 and errors > 0
+
+
+def test_fielding_and_speed_count_in_hitter_score():
+    from hsb.batch import hitter_score, opponents
+    staff = opponents(True)
+    p = generate_player(random.Random(3), position="SS")
+    base = hitter_score(p, staff, seed=1, n_pa=300)
+    glove = copy.deepcopy(p)
+    glove.fielding += 20
+    fast = copy.deepcopy(p)
+    fast.speed += 25
+    assert hitter_score(glove, staff, seed=1, n_pa=300) > base
+    assert hitter_score(fast, staff, seed=1, n_pa=300) > base

@@ -18,8 +18,11 @@ BASE = {"K": 0.19, "BB": 0.095, "HBP": 0.025, "1B": 0.17, "2B": 0.045, "3B": 0.0
 
 # League-average inputs, usage-weighted (measured with `batch calibrate`).
 # Pitcher inputs come from Player.pitching_profile(); hitter inputs are ratings.
-CENTRE = {"miss": 43.5, "command": 42.0, "weak": 35.2,
-          "contact": 52.9, "power": 44.9, "eye": 45.7, "defense": 44.3}
+CENTRE = {"miss": 40.9, "command": 39.6, "weak": 32.7,
+          "contact": 53.9, "power": 44.6, "eye": 45.6, "speed": 49.0, "defense": 45.5}
+
+# Hits taken away per PA for each point of team defense above average.
+DEFENSE_HIT_COEF = 0.0025
 
 OUTCOMES = ("K", "BB", "HBP", "1B", "2B", "3B", "HR", "OUT")
 HITS = ("1B", "2B", "3B", "HR")
@@ -56,7 +59,7 @@ def outcome_weights(pitcher: Player, batter: Player, ctx: PAContext) -> dict[str
     # Hard contact (power) also turns some outs into hits, not only into homers.
     hit_adj = ((batter.contact - c["contact"]) * 0.0024 + (batter.power - c["power"]) * 0.0007
                - (weak - c["weak"]) * 0.0030
-               - (ctx.defense - c["defense"]) * 0.0010)
+               - (ctx.defense - c["defense"]) * DEFENSE_HIT_COEF)
     pow_adj = (batter.power - c["power"]) * 0.022 - (weak - c["weak"]) * 0.015
     # Platoon: same-side matchups favor the pitcher a little.
     platoon = 0.01 if pitcher.throws == batter.bats else -0.005
@@ -65,7 +68,8 @@ def outcome_weights(pitcher: Player, batter: Player, ctx: PAContext) -> dict[str
         "K": max(0.03, BASE["K"] + k_adj + platoon),
         "BB": max(0.02, BASE["BB"] + bb_adj),
         "HBP": BASE["HBP"] * max(0.3, 1.5 - ctrl / 100),
-        "1B": max(0.06, BASE["1B"] + hit_adj - platoon),
+        # Fast runners beat out some grounders (infield hits).
+        "1B": max(0.06, BASE["1B"] + hit_adj - platoon + (batter.speed - c["speed"]) * 0.0006),
         "2B": max(0.01, BASE["2B"] * (1 + pow_adj * 0.9)),
         "3B": BASE["3B"] * (0.5 + batter.speed / 60),
         "HR": max(0.001, BASE["HR"] * max(0.1, 1 + pow_adj) ** 2),

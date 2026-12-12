@@ -7,6 +7,11 @@ from .player import Player
 from .policies import AdaptiveCoach, TrainingPolicy
 
 
+# How much each position's glove counts toward team defense.
+POSITION_DEFENSE_WEIGHT = {"C": 1.6, "SS": 1.8, "2B": 1.4, "CF": 1.5, "3B": 1.0,
+                           "LF": 0.6, "RF": 0.7, "1B": 0.4, "P": 0.4}
+
+
 @dataclass
 class Team:
     id: str
@@ -35,7 +40,9 @@ class Team:
         return hitters
 
     def defense(self, lineup: list[Player]) -> float:
-        return sum(p.fielding for p in lineup) / max(1, len(lineup))
+        """Team defense: fielding averaged with more weight on the hard positions."""
+        w = [POSITION_DEFENSE_WEIGHT.get(p.position, 1.0) for p in lineup]
+        return sum(p.fielding * x for p, x in zip(lineup, w)) / max(1e-9, sum(w))
 
     def pitchers_for(self, day: int) -> list[Player]:
         """Pitchers allowed to throw on `day` (healthy and past mandatory rest), best first."""

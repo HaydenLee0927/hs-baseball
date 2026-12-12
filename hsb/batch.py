@@ -23,13 +23,14 @@ from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from typing import Sequence
 
-from .atbat import PAContext, plate_appearance
+from .atbat import CENTRE, DEFENSE_HIT_COEF, PAContext, plate_appearance
 from .calendar import WEEKS_PER_YEAR
 from .constitution import spin_label
 from .engine import Engine
-from .game import tired_factor
+from .game import ERROR_COEF, steal_attempt_chance, steal_success_chance, tired_factor
 from .player import Player, generate_player
 from .policies import AdaptiveCoach, FixedRotation, TrainingPolicy
+from .team import POSITION_DEFENSE_WEIGHT
 from .stats import league_totals
 from .training import end_of_week, grow_body, train_week
 from .world import develop
@@ -46,11 +47,12 @@ PITCHER_STRATEGIES: dict[str, list[str]] = {
     "balanced": ["velocity", "stuff", "control", "pitch", "strength", "stamina", "rest"],
 }
 HITTER_STRATEGIES: dict[str, list[str]] = {
-    "speed first": ["speed"] * 3 + ["contact"] * 2 + ["power", "rest"],
-    "contact first": ["contact"] * 4 + ["power", "eye", "rest"],
+    "speed first": ["speed"] * 3 + ["contact"] * 2 + ["fielding", "rest"],
+    "defense first": ["fielding"] * 3 + ["contact"] * 2 + ["power", "rest"],
+    "contact first": ["contact"] * 4 + ["power", "eye", "fielding", "rest"],
     "power first": ["strength"] * 2 + ["power"] * 3 + ["contact", "rest"],
     "eye first": ["eye"] * 3 + ["contact"] * 2 + ["power", "rest"],
-    "balanced": ["contact", "power", "eye", "speed", "strength", "rest"],
+    "balanced": ["contact", "power", "eye", "speed", "fielding", "strength", "rest"],
 }
 
 
@@ -84,11 +86,32 @@ def pitcher_score(p: Player, lineup: Sequence[Player], seed: int, n_pa: int) -> 
     return woba(outs)
 
 
+WOBA_SCALE = 1.15        # wOBA points per run per PA (rough)
+RUNS_PER_HIT = 0.75      # runs a prevented single is worth (rough)
+SB_RUNS, CS_RUNS = 0.20, -0.45
+LINEUP_DEFENSE_WEIGHT = 10.0  # sum of position weights in a typical lineup
+OUT_IN_PLAY_SHARE = 0.47      # share of PAs that end in a ball-in-play out
+
+
 def hitter_score(p: Player, staff: Sequence[Player], seed: int, n_pa: int) -> float:
-    """wOBA produced vs a fixed pitching staff (higher is better)."""
+    """Runs per 600 PA from batting, base stealing and defense (higher is better).
+
+    Batting comes from simulated plate appearances vs a fixed staff. Steals
+    and defense use the same formulas the game sim uses, turned into runs.
+    """
     rng = random.Random(seed)
     outs = [plate_appearance(staff[i % len(staff)], p, PAContext(), rng)[0] for i in range(n_pa)]
-    return woba(outs)
+    per600 = 600 / n_pa
+    batting = woba(outs) / WOBA_SCALE * 600
+    on_first = sum(o in ("1B", "BB", "HBP") for o in outs) * per600 * 0.7   # 2nd base open ~70%
+    s = steal_success_chance(p)
+    stealing = on_first * steal_attempt_chance(p) * (s * SB_RUNS + (1 - s) * CS_RUNS)
+    weight = POSITION_DEFENSE_WEIGHT.get(p.position, 1.0) / LINEUP_DEFENSE_WEIGHT
+    team_points = (p.fielding - CENTRE["defense"]) * weight
+    hits_saved = team_points * DEFENSE_HIT_COEF * 600
+    errors_saved = team_points * ERROR_COEF * 600 * OUT_IN_PLAY_SHARE
+    defense = (hits_saved + errors_saved) * RUNS_PER_HIT
+    return batting + stealing + defense
 
 
 def opponents(hitters: bool, seed: int = 100) -> list[Player]:
@@ -110,16 +133,18 @@ def player_type(p: Player) -> str:
         frame = "big" if c.height_final_cm > 183 else "small" if c.height_final_cm < 177 else "mid"
         ctrl = "cmd+" if c.command_talent > 0.6 else "cmd-"
         return f"{spin_label(c):<10}{frame:<6}{ctrl}"
+    pos = "up-middle" if p.position in ("C", "SS", "2B", "CF") else "corner"
     pw = "frame+" if c.frame > 0.6 else "frame-"
     eye = "eye+" if c.eye_talent > 0.6 else "eye-"
-    return f"{c.growth_type:<7}{pw:<7}{eye}"
+    return f"{pos:<10}{pw:<7}{eye}"
 
 
 def _evaluate_one(args: tuple) -> tuple[str, dict[str, float], bool]:
     """Raise one player under every strategy. Top-level so worker processes can run it."""
     seed, hitters, n_pa = args
     rng = random.Random(seed)
-    base = generate_player(rng, position="CF" if hitters else "P", quality=0.5)
+    pos = rng.choice(("C", "1B", "2B", "3B", "SS", "LF", "CF", "RF")) if hitters else "P"
+    base = generate_player(rng, position=pos, quality=0.5)
     strategies = HITTER_STRATEGIES if hitters else PITCHER_STRATEGIES
     opp = opponents(hitters)
     scores: dict[str, float] = {}
@@ -154,7 +179,7 @@ def cmd_formula(args: argparse.Namespace) -> None:
         best[b] += 1
         by_type[ptype][b] += 1
         for k in fixed:
-            regret[k].append((fixed_scores[k] - fixed_scores[b]) * 1000)
+            regret[k].append((fixed_scores[k] - fixed_scores[b]) * (1 if args.hitters else 1000))
         coach_wins += scores["fitted coach"] <= fixed_scores[b]
         for k in fixed:
             coach_vs[k] += scores["fitted coach"] < fixed_scores[k]
@@ -162,8 +187,9 @@ def cmd_formula(args: argparse.Namespace) -> None:
     who = "hitters" if args.hitters else "pitchers"
     print(f"== Training formula test: {args.n} {who}, 3 years, {args.pa} PA each "
           f"({time.time() - t0:.1f}s) ==")
+    unit = "runs per 600 PA" if args.hitters else "wOBA allowed, points x1000"
     print("Share of players for whom each fixed strategy was the best, and the average")
-    print("cost of always using it instead of that player's best (wOBA points x1000):")
+    print(f"cost of always using it instead of that player's best ({unit}):")
     for k in sorted(fixed, key=lambda k: -best[k]):
         print(f"  {k:<18} best for {best[k] / args.n:5.0%}   avg cost {st.mean(regret[k]):5.1f}")
     print(f"  fitted coach (reads hidden caps) matched or beat the best fixed plan for "
@@ -181,11 +207,12 @@ def cmd_formula(args: argparse.Namespace) -> None:
           f"{coach_vs[formula] / args.n:.0%}")
     cost = st.mean(regret[formula])
     print("\nVerdict:", end=" ")
-    if top_share > 0.5 or cost < 5:
+    # 5 wOBA points is about 2.6 runs per 600 PA.
+    if top_share > 0.5 or cost < (2.6 if args.hitters else 5):
         print(f"FORMULA RISK. '{formula}' is a safe default (avg cost {cost:.1f}).")
     else:
         print(f"OK. No strategy is best for most players; the safest one ('{formula}') "
-              f"still costs {cost:.1f} wOBA points on average.")
+              f"still costs {cost:.1f} ({unit}) on average.")
 
 
 def cmd_league(args: argparse.Namespace) -> None:
@@ -216,7 +243,7 @@ def cmd_calibrate(args: argparse.Namespace) -> None:
                 for tid, lines in g.batting.items():
                     for bl in lines:
                         p = players[bl.player_id]
-                        for k in ("contact", "power", "eye"):
+                        for k in ("contact", "power", "eye", "speed"):
                             acc[k] += getattr(p, k) * bl.pa
                         bat_w += bl.pa
                 for tid, lines in g.pitching.items():
@@ -228,7 +255,7 @@ def cmd_calibrate(args: argparse.Namespace) -> None:
                         acc["weak"] += prof.weak_contact * w
                         acc["defense"] += defense[tid] * w
                         pit_w += w
-    out = {k: round(v / (bat_w if k in ("contact", "power", "eye") else pit_w), 1)
+    out = {k: round(v / (bat_w if k in ("contact", "power", "eye", "speed") else pit_w), 1)
            for k, v in acc.items()}
     print("CENTRE =", out)
 

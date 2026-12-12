@@ -32,7 +32,7 @@ DRILLS: dict[str, Drill] = {d.key: d for d in (
     Drill("power", "파워: 웨이트·장타 연습", 9, "power"),
     Drill("eye", "선구안: 영상 분석·라이브 배팅", 6, "eye", 0.6),
     Drill("speed", "주력: 스프린트·주루", 8, "speed", 0.6),
-    Drill("fielding", "수비: 펑고·포구", 6, "fielding"),
+    Drill("fielding", "수비: 펑고·포구", 6, "fielding", 1.3),
     Drill("strength", "근력: 웨이트 트레이닝(체중 증가)", 8, None),
     Drill("rest", "휴식", -25, None),
 )}
@@ -130,7 +130,7 @@ def train_week(p: Player, a: Assignment, rng: random.Random,
 
     if a.focus == "velocity":
         # km/h, not a 1-99 rating, so it gets its own step size.
-        p.velocity += gain(p.velocity, p.velocity_cap(), base * 1.4, rng)
+        p.velocity += gain(p.velocity, p.velocity_cap(), base * 0.6, rng)
     elif a.focus == "pitch":
         pitch = a.pitch or pick_pitch(p, rng)
         cur = p.pitches.get(pitch, 0.0)
@@ -140,6 +140,9 @@ def train_week(p: Player, a: Assignment, rng: random.Random,
         limit = 62 + (p.height_cm - 170) * 0.8 + 18 * p.con.frame
         if p.weight_kg < limit:
             p.weight_kg += rng.uniform(0.2, 0.6) * efficiency
+        # A stronger body also adds some 구위 and stamina, at a small cost in speed.
+        p.stuff = clamp(p.stuff + gain(p.stuff, p.stuff_cap(), base * 0.4, rng))
+        p.stamina = clamp(p.stamina + gain(p.stamina, p.stamina_cap(), base * 0.3, rng))
         p.speed = clamp(p.speed - 0.05)
     elif drill.rating:
         r = drill.rating

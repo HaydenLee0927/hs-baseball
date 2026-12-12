@@ -10,7 +10,10 @@ import random
 from dataclasses import dataclass, field
 
 from . import rules
-from .atbat import HITS, PAContext, plate_appearance
+from .atbat import CENTRE, HITS, PAContext, plate_appearance
+
+# Error chance change per point of team defense.
+ERROR_COEF = 0.0035
 from .player import Player
 from .team import Team
 
@@ -48,6 +51,9 @@ class BatLine:
     k: int = 0
     r: int = 0
     rbi: int = 0
+    sb: int = 0
+    cs: int = 0
+    roe: int = 0        # reached on error
 
 
 @dataclass
@@ -62,6 +68,7 @@ class GameResult:
     innings: int
     called: bool = False                 # ended early by the mercy rule
     line_score: dict[str, list[int]] = field(default_factory=dict)
+    errors: dict[str, int] = field(default_factory=dict)
     pitching: dict[str, list[PitcherLine]] = field(default_factory=dict)
     batting: dict[str, list[BatLine]] = field(default_factory=dict)
     injuries: list[str] = field(default_factory=list)   # player ids hurt in this game
@@ -95,6 +102,7 @@ class _Side:
         self.approach = approach            # how this side pitches when on defense
         self.lineup = team.lineup()
         self.defense = team.defense(self.lineup)
+        self.errors = 0                     # errors this side made in the field
         self.order = 0
         self.runs = 0
         self.innings: list[int] = []
@@ -145,6 +153,34 @@ def tired_factor(p: Player, pitches: int) -> float:
 
 
 # ---------------------------------------------------------------- base running
+def steal_attempt_chance(runner: Player) -> float:
+    """Chance a runner on 1st (2nd open) tries to steal before a plate appearance.
+
+    High-school teams run a lot, but only runners with real speed go.
+    """
+    if runner.speed < 40:
+        return 0.0
+    return 0.04 + (runner.speed - 40) / 100 * 0.6
+
+
+def steal_success_chance(runner: Player) -> float:
+    return max(0.4, min(0.92, 0.66 + (runner.speed - 50) * 0.01))
+
+
+def error_chance(defense: float) -> float:
+    """Chance a ball-in-play out becomes an error. High-school gloves are shaky.
+
+    PLACEHOLDER rate: check errors per game against real high-school stats.
+    """
+    return max(0.01, min(0.12, 0.045 - (defense - CENTRE["defense"]) * ERROR_COEF))
+
+
+def double_play_chance(batter: Player) -> float:
+    """Ground-ball double play with a runner on 1st and fewer than two outs."""
+    return 0.12 * max(0.4, 1.3 - batter.speed / 100)
+
+
+
 def _advance(bases: list[Player | None], outcome: str, batter: Player,
              rng: random.Random) -> list[Player]:
     """Move runners for a hit, walk or HBP. Returns the players who scored.
@@ -207,11 +243,25 @@ def _half_inning(bat: _Side, field_: _Side, inning: int, rng: random.Random,
     while outs < 3:
         field_.maybe_change_pitcher()
         pitcher, pline = field_.pitcher, field_.line
+        runner = bases[0]
+        if runner and not bases[1] and outs < 2 and rng.random() < steal_attempt_chance(runner):
+            bases[0] = None
+            if rng.random() < steal_success_chance(runner):
+                bases[1] = runner
+                bat.bat_line(runner).sb += 1
+            else:
+                bat.bat_line(runner).cs += 1
+                outs += 1
+                pline.outs += 1
+                continue
         batter = bat.next_batter()
         ctx = PAContext(tired=tired_factor(pitcher, pline.pitches),
                         defense=field_.defense, approach=field_.approach)
         outcome, n_pitches = plate_appearance(pitcher, batter, ctx, rng)
         pline.pitches += n_pitches
+        if outcome == "OUT" and rng.random() < error_chance(field_.defense):
+            outcome = "ROE"                        # reached on error: runners move like a single
+            field_.errors += 1
         bl = bat.bat_line(batter)
         bl.pa += 1
         if outcome not in ("BB", "HBP"):
@@ -225,7 +275,7 @@ def _half_inning(bat: _Side, field_: _Side, inning: int, rng: random.Random,
                 scored.append(bases[2])            # sacrifice fly / productive out
                 bases[2] = None
                 bl.ab -= 1
-            elif outcome == "OUT" and outs < 2 and bases[0] and rng.random() < 0.12:
+            elif outcome == "OUT" and outs < 2 and bases[0] and rng.random() < double_play_chance(batter):
                 bases[0] = None                    # double play
                 outs += 1
                 pline.outs += 1
@@ -241,8 +291,9 @@ def _half_inning(bat: _Side, field_: _Side, inning: int, rng: random.Random,
                 pline.hr += outcome == "HR"
             bl.bb += outcome == "BB"
             bl.hbp += outcome == "HBP"
+            bl.roe += outcome == "ROE"
             pline.bb += outcome == "BB"
-            scored = _advance(bases, outcome, batter, rng)
+            scored = _advance(bases, "1B" if outcome == "ROE" else outcome, batter, rng)
 
         for runner in scored:
             bat.bat_line(runner).r += 1
@@ -299,6 +350,7 @@ def play_game(home: Team, away: Team, rng: random.Random, day: int = 0,
         day=day, home_id=home.id, away_id=away.id, home_name=home.name, away_name=away.name,
         home_runs=h.runs, away_runs=a.runs, innings=inning, called=called,
         line_score={away.id: a.innings, home.id: h.innings},
+        errors={away.id: a.errors, home.id: h.errors},
         pitching={home.id: h.lines, away.id: a.lines},
         batting={home.id: list(h.bat.values()), away.id: list(a.bat.values())},
     )

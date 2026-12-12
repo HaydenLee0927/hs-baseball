@@ -46,7 +46,7 @@ Read the files in this order. Each one starts with a docstring explaining it.
 | `hsb/training.py` | Drills, intensity (light/normal/hard), gains that slow near the cap, body growth, training injuries, which pitch to learn next |
 | `hsb/policies.py` | Who picks each player's weekly drill: `FixedRotation` (a formula) and `AdaptiveCoach` (the AI coach) |
 | `hsb/atbat.py` | One plate appearance: pitcher profile vs batter, pitching approach, outcome |
-| `hsb/game.py` | Full game: pitch counts, the 105-pitch limit, mandatory rest days, called games, tie-break innings, box score, overuse injuries |
+| `hsb/game.py` | Full game: pitch counts, the 105-pitch limit, mandatory rest days, steals, errors, double plays, called games, tie-break innings, box score, overuse injuries |
 | `hsb/team.py` | Lineup and which pitchers may throw today |
 | `hsb/competitions.py` | Round-robin schedule, standings, seeded knockout bracket |
 | `hsb/calendar.py` | The 52-week school year (March to February) and the invented tournament names |
@@ -101,42 +101,53 @@ them by wOBA against fixed opponents. It reports:
 * a verdict: **FORMULA RISK** if one strategy is best for over half the players
   or costs under 5 points on average.
 
-First results (300 players each, seed 11):
+Pitchers are scored by wOBA allowed. Hitters are scored in runs per 600 PA:
+batting from simulated plate appearances, plus base stealing and defense
+(hits and errors saved, weighted by position) using the same formulas as the game sim.
 
-| Pitchers | best for | avg cost |
+Current results (300 players each, seed 11):
+
+| Pitchers | best for | avg cost (wOBA x1000) |
 | --- | --- | --- |
-| control first | 36% | 11.1 |
-| pitches first | 34% | 13.1 |
-| balanced | 15% | 13.8 |
-| stuff first | 9% | 18.6 |
-| velocity first | 6% | 19.5 |
-| strength + velocity | 1% | 29.6 |
+| pitches first | 26% | 15.4 |
+| control first | 23% | 14.9 |
+| balanced | 19% | 11.0 |
+| strength + velocity | 18% | 11.9 |
+| velocity first | 12% | 14.8 |
+| stuff first | 3% | 20.1 |
 
-| Hitters | best for | avg cost |
+| Hitters | best for | avg cost (runs / 600 PA) |
 | --- | --- | --- |
-| eye first | 49% | 7.6 |
-| power first | 36% | 13.5 |
-| contact first | 13% | 19.5 |
-| balanced | 2% | 20.7 |
-| speed first | 0% | 39.0 |
+| eye first | 42% | 4.6 |
+| power first | 31% | 8.3 |
+| contact first | 17% | 9.3 |
+| balanced | 8% | 9.4 |
+| speed first | 1% | 25.0 |
+| defense first | 0% | 15.2 |
 
-Known gaps: velocity-heavy plans still win too rarely, eye-first is close to a
-formula for hitters, and speed/fielding have no value in this test because it
-only counts plate appearances (no base running or defense yet). The AI coach is
-also weaker than the best fixed plan, so AI schools train worse than a careful human.
+The best plan depends on the hidden type: big-framed pitchers lean to
+strength + velocity, command-talent pitchers to control first, and frame+
+hitters to power first while eye-talent hitters go eye first.
+
+Known gaps: speed-first and defense-first plans count now but almost never win,
+because a week of fielding is worth about a third of a week of power even at
+shortstop. The likely fix is position-aware lineups (a poor glove can't play
+SS), which the test can't capture yet. The AI coach is also weaker than the best
+fixed plan, so AI schools train worse than a careful human.
 
 ## League numbers right now
 
-3 worlds, spring and summer: AVG .284, K% 17.0%, BB% 9.9%, HR/game 0.41,
-runs/game (both teams) 9.8, called games 21%. These are rough targets that still
-need checking against real Korean high-school stats.
+3 worlds, spring and summer: AVG .278, K% 17.4%, BB% 9.8%, HR/game 0.46,
+SB/game 0.9 (70% success), errors/game 1.5 (both teams), runs/game (both teams)
+10.6, called games 26%. These are rough targets that still need checking
+against real Korean high-school stats.
 
 ## Rules status (`hsb/rules.py`)
 
 * VERIFIED: 105 pitches per day max, and rest days of 1/2/3/4 for 31/46/61/76+
   pitches ([Nocut News, 2017](https://nocutnews.co.kr/news/4818007)).
 * From the design report: 6-month transfer ban, no ban for schools under 30 players.
-* PLACEHOLDER: tie-break inning, called-game margins, outcome base rates.
+* PLACEHOLDER: tie-break inning, called-game margins, outcome base rates, steal and error rates.
 
 ## Tuning loop
 
