@@ -54,6 +54,8 @@ def player_row(engine: Engine, p: Player) -> dict:
         "speed": r(p.speed), "fielding": r(p.fielding),
         "fatigue": r(p.fatigue), "morale": r(p.morale), "injury_weeks": p.injury_weeks,
         "origin": p.origin, "look": look(p),
+        # with throws this picks one of the 8 pitching-form sprites
+        "arm_slot": getattr(p, "arm_slot", "three_quarter"),
         "plan": {"focus": a.focus, "intensity": a.intensity, "pitch": a.pitch},
     }
 

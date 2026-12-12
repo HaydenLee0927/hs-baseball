@@ -20,6 +20,7 @@ const PITCH_KO := {"slider": "슬라이더", "curve": "커브", "cutter": "커�
 	"sinker": "투심", "changeup": "체인지업", "splitter": "스플리터"}
 const POS_KO := {"P": "투수", "C": "포수", "1B": "1루", "2B": "2루", "3B": "3루",
 	"SS": "유격", "LF": "좌익", "CF": "중견", "RF": "우익"}
+const ARM_SLOT_KO := {"over": "오버핸드", "three_quarter": "스리쿼터", "side": "사이드암", "under": "언더핸드"}
 const ORIGIN_KO := {"random": "일반 입학", "legend": "전설 유망주", "sibling": "졸업생 동생",
 	"son": "졸업생 아들", "transfer": "전학생"}
 const PITCHER_COLS := [["", 30], ["이름", 96], ["학년", 40], ["투", 30], ["구속", 50], ["구위", 44],
@@ -615,6 +616,8 @@ func _render_detail() -> void:
 	detail_portrait.set_look(p["look"])
 	var hand := ("좌" if p["throws"] == "L" else "우") + "투" + ("좌" if p["bats"] == "L" else "우") + "타"
 	detail_info.text = "%d학년 · %s · %s · %dcm %dkg" % [p["grade"], POS_KO.get(p["position"], p["position"]), hand, roundi(p["height_cm"]), roundi(p["weight_kg"])]
+	if p["is_pitcher"]:
+		detail_info.text += " · " + ARM_SLOT_KO.get(p.get("arm_slot", ""), "스리쿼터")
 	var d: Dictionary = last_deltas.get(p["id"], {})
 
 	var ab := _tab_page("능력치")
