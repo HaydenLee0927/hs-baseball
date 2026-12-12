@@ -75,6 +75,10 @@ def handle(engine: Engine, msg: dict) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=42)
+    # Pipes use the locale encoding by default (cp949 on Korean Windows); the
+    # client always speaks UTF-8.
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
     engine = Engine.new(seed=ap.parse_args().seed)
     out = sys.stdout
     for line in sys.stdin:
