@@ -1,0 +1,56 @@
+"""Competition rules, kept in one place so they are easy to check and change.
+
+Values marked VERIFIED come from a news source. Values marked PLACEHOLDER
+are guesses that still need checking against the current KBSA rulebook.
+"""
+from __future__ import annotations
+
+# ---------------------------------------------------------------- pitching
+# VERIFIED: high-school pitchers may throw at most 105 pitches in a day
+# (KBSA, announced July 2017, in force from 2018).
+# Source: https://nocutnews.co.kr/news/4818007
+PITCH_LIMIT_PER_DAY = 105
+
+# VERIFIED (same source): mandatory rest days by pitches thrown in a day.
+# Read as: "threw at least N pitches -> must rest D days".
+REST_DAYS_BY_PITCHES: tuple[tuple[int, int], ...] = (
+    (76, 4),
+    (61, 3),
+    (46, 2),
+    (31, 1),
+)
+
+
+def required_rest_days(pitches: int) -> int:
+    """Days a pitcher must sit out after throwing `pitches` in one day."""
+    for threshold, days in REST_DAYS_BY_PITCHES:
+        if pitches >= threshold:
+            return days
+    return 0
+
+
+# ---------------------------------------------------------------- game length
+REGULATION_INNINGS = 9
+
+# PLACEHOLDER: extra innings start with runners on 1st and 2nd (tie-break,
+# 승부치기). Check which inning it starts in for KBSA high-school play.
+TIEBREAK_FROM_INNING = 10
+
+# Safety cap so a simulated game can never loop forever.
+HARD_INNING_CAP = 20
+
+# PLACEHOLDER: called-game (콜드게임) margins: (after inning, run lead).
+MERCY_RULES: tuple[tuple[int, int], ...] = (
+    (5, 10),
+    (7, 7),
+)
+
+# ---------------------------------------------------------------- transfers
+# From the design report: a transfer without a special reason sits out
+# 6 months. Transfers to a school with fewer than 30 registered players
+# (or a newly founded team) are not restricted.
+TRANSFER_BAN_WEEKS = 26
+SMALL_ROSTER_EXCEPTION = 30
+
+# ---------------------------------------------------------------- school
+GRADES = (1, 2, 3)
