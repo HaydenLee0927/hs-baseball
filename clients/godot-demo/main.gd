@@ -60,8 +60,13 @@ func _ready() -> void:
 	theme = _make_theme()
 	_build_ui()
 	if not _start_bridge():
+		_run_automation()
 		return
 	state = _call({"cmd": "state"})
+	if state.is_empty():
+		_show_error("엔진은 시작됐지만 응답이 없습니다. Godot 출력 창의 오류를 확인하세요.")
+		_run_automation()
+		return
 	_render()
 	_log("[color=#6b6155]엔진 연결됨. 훈련을 정하고 '한 주 진행'을 누르세요.[/color]")
 	_run_automation()
@@ -83,18 +88,45 @@ func _engine_root() -> String:
 	return ProjectSettings.globalize_path("res://").path_join("../..").simplify_path()
 
 
+func _python_candidates() -> Array:
+	var env := OS.get_environment("HSB_PYTHON")
+	if env != "":
+		return [[env, []]]
+	if OS.get_name() == "Windows":
+		return [["py", ["-3"]], ["python", []], ["python3", []]]
+	# Apps started from Finder/the dock don't get the shell PATH, so try the usual spots too.
+	return [["python3", []], ["/opt/homebrew/bin/python3", []], ["/usr/local/bin/python3", []],
+		["/usr/bin/python3", []], ["python", []]]
+
+
 func _start_bridge() -> bool:
-	var py := OS.get_environment("HSB_PYTHON")
-	if py == "":
-		py = "python" if OS.get_name() == "Windows" else "python3"
-	var boot := "import sys; sys.path.insert(0, r'%s'); from hsb.bridge import main; main()" % _engine_root()
-	var proc := OS.execute_with_pipe(py, ["-u", "-c", boot])
-	if proc.is_empty():
-		_log("[color=#b23a1e]파이썬 엔진을 시작하지 못했습니다 (%s).[/color]" % py)
-		return false
-	_io = proc["stdio"]
-	_pid = proc["pid"]
-	return true
+	var root := _engine_root()
+	var setup := "import sys; sys.path.insert(0, r'%s'); " % root
+	var probe := setup + "assert sys.version_info >= (3, 11), 'Python 3.11+ needed, found ' + sys.version.split()[0]; import hsb.bridge"
+	var tried := []
+	for c in _python_candidates():
+		var out := []
+		var code := OS.execute(c[0], c[1] + ["-c", probe], out, true)
+		if code == 0:
+			var proc := OS.execute_with_pipe(c[0], c[1] + ["-u", "-c", setup + "from hsb.bridge import main; main()"])
+			if not proc.is_empty():
+				_io = proc["stdio"]
+				_pid = proc["pid"]
+				return true
+		var msg := "".join(out).strip_edges()
+		var last := msg.get_slice("\n", msg.get_slice_count("\n") - 1) if msg != "" else "실행 파일을 찾지 못함"
+		tried.append("%s → %s" % [c[0], last])
+	_show_error("파이썬 엔진을 시작하지 못했습니다.\n엔진 폴더: %s\n\n%s\n\n파이썬 3.11 이상을 설치하거나, 환경 변수 HSB_PYTHON 에 python 실행 파일 경로를 넣고 다시 실행하세요." % [root, "\n".join(tried)])
+	return false
+
+
+func _show_error(text: String) -> void:
+	push_error(text)
+	var l := _label(text, 14, WARN)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 600
+	roster_box.add_child(_pad(l, 14, 14))
+	_log("[color=#b23a1e]엔진 연결 실패. 위 명단 칸의 안내를 보세요.[/color]")
 
 
 func _call(msg: Dictionary) -> Dictionary:

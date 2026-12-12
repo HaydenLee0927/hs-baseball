@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,3 +20,11 @@ def test_bridge_round_trip():
     assert adv["ok"] and adv["state"]["week"] == 1
     assert not bad["ok"] and "unknown command" in bad["error"]
     assert pid
+
+
+def test_bridge_speaks_utf8_under_korean_windows_locale():
+    env = {**os.environ, "PYTHONIOENCODING": "cp949"}
+    proc = subprocess.run([sys.executable, "-m", "hsb.bridge"], cwd=ROOT, env=env,
+                          input=b'{"cmd": "state"}\n', capture_output=True, timeout=60)
+    reply = json.loads(proc.stdout.decode("utf-8"))
+    assert reply["ok"] and reply["school"].endswith("고")
