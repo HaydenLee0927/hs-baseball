@@ -372,14 +372,15 @@ class Stage extends Node2D:
 	const FIELDERS := [Vector2(160, 140), Vector2(160, 176), Vector2(222, 126), Vector2(192, 108),
 		Vector2(128, 108), Vector2(98, 126), Vector2(70, 62), Vector2(160, 40), Vector2(250, 62)]
 	# sprite strips from tools/make_game_sprites.py (frame sizes and key frames must match)
-	const PITCHER_SIZE := Vector2(68, 84)
-	const PITCHER_AT := Vector2(126, 94)
+	const PITCHER_SIZE := Vector2(80, 92)
+	const PITCHER_AT := Vector2(112, 86)
 	const STRIDE_FRAME := 8
 	const RELEASE_FRAME := 10
 	# seconds per pitcher frame at x1
 	const PITCH_TIMES := [0.14, 0.06, 0.06, 0.06, 0.1, 0.12, 0.05, 0.05, 0.05, 0.04, 0.04, 0.05, 0.06, 0.07, 0.1]
-	const RELEASE_HAND := {"over": Vector2(41, 6), "three_quarter": Vector2(47, 16),
-		"side": Vector2(57, 30), "under": Vector2(58, 47)}
+	const RELEASE_HAND := {"over": Vector2(35, 24), "three_quarter": Vector2(46, 24),
+		"side": Vector2(57, 33), "under": Vector2(60, 45)}   # printed by make_game_sprites.py
+	const STRIDE_FOOT := Vector2(33, 69)
 	const BATTER_SIZE := Vector2(40, 36)
 	const CONTACT_FRAME := 8
 	const SMALL_SIZE := Vector2(10, 14)
@@ -479,7 +480,7 @@ class Stage extends Node2D:
 			else:
 				batter_frame = int(anim_time * 3) % 2
 			if f == STRIDE_FRAME:
-				_puff(PITCHER_AT + Vector2(11 if pitcher_right else 56, 81), 5, 24)
+				_puff(PITCHER_AT + (STRIDE_FOOT if pitcher_right else Vector2(PITCHER_SIZE.x - 1 - STRIDE_FOOT.x, STRIDE_FOOT.y)), 5, 24)
 			queue_redraw()
 			await _hold(PITCH_TIMES[f])
 

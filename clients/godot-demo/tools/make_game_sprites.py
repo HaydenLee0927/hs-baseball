@@ -3,7 +3,7 @@
 Bodies are about 4.5 heads tall. Players are drawn from a small 2D skeleton
 (joint angles) so an action can have many in-between frames. Each animated
 sprite is a horizontal strip of equal frames:
-    pitcher_<slot>_<hand>_<team>.png   15 frames, 68x84 each, seen from behind
+    pitcher_<slot>_<hand>_<team>.png   15 frames, 72x88 each, seen from behind
                                        (center-field broadcast camera)
                                        slot = over/three_quarter/side/under
     batter_<hand>_<team>.png           14 frames, 40x36 each: stance 0-1,
@@ -102,121 +102,263 @@ def tween(keys, n):
 
 
 # ------------------------------------------------------------------ pitcher
-# Angles in degrees. Right-hander from behind: throwing arm on the image right,
-# glove side (and the stride leg) on the image left.
-PITCH_KEYS = {
-    0: dict(hx=34, torso_a=90, lean=1.0, lth_a=262, lsh_a=268, rth_a=278, rsh_a=272,
-            rup_a=235, rfo_a=160, lup_a=300, lfo_a=20, plant="both", arm_front=False),
-    2: dict(hx=34, torso_a=90, lean=1.0, lth_a=262, lsh_a=268, rth_a=278, rsh_a=272,
-            rup_a=220, rfo_a=130, lup_a=315, lfo_a=45, plant="both", arm_front=False),
-    4: dict(hx=36, torso_a=86, lean=1.0, lth_a=175, lsh_a=255, rth_a=272, rsh_a=270,
-            rup_a=215, rfo_a=120, lup_a=320, lfo_a=50, plant="r", arm_front=False),
-    5: dict(hx=36, torso_a=85, lean=1.0, lth_a=172, lsh_a=252, rth_a=272, rsh_a=270,
-            rup_a=215, rfo_a=120, lup_a=320, lfo_a=50, plant="r", arm_front=False),
-    6: dict(hx=34, torso_a=88, lean=1.0, lth_a=205, lsh_a=245, rth_a=285, rsh_a=275,
-            rup_a=290, rfo_a=285, lup_a=200, lfo_a=190, plant="r", arm_front=True),
-    8: dict(hx=30, torso_a=94, lean=0.95, lth_a=222, lsh_a=258, rth_a=305, rsh_a=290,
-            rup_a=15, rfo_a=95, lup_a=175, lfo_a=178, plant="both", arm_front=True),
-    10: dict(hx=28, torso_a=100, lean=0.9, lth_a=228, lsh_a=262, rth_a=312, rsh_a=300,
-             rup_a=45, rfo_a=45, lup_a=235, lfo_a=330, plant="both", arm_front=True),
-    11: dict(hx=27, torso_a=104, lean=0.85, lth_a=230, lsh_a=264, rth_a=318, rsh_a=330,
-             rup_a=10, rfo_a=345, lup_a=245, lfo_a=320, plant="l", arm_front=True),
-    12: dict(hx=27, torso_a=106, lean=0.8, lth_a=232, lsh_a=266, rth_a=320, rsh_a=345,
-             rup_a=225, rfo_a=245, lup_a=255, lfo_a=300, plant="l", arm_front=False),
-    14: dict(hx=28, torso_a=98, lean=0.85, lth_a=240, lsh_a=268, rth_a=290, rsh_a=290,
-             rup_a=240, rfo_a=250, lup_a=260, lfo_a=290, plant="both", arm_front=False),
+# A small 3D skeleton seen from the center-field camera, behind and a little
+# above the mound. World axes (pixels): x = screen right (third-base side),
+# y = up, z = toward home plate. A right-hander sets up side-on, chest toward
+# third base, glove shoulder toward the plate, and turns to face the plate as
+# he throws: leg lift -> stride toward the plate (up the screen) -> hips open
+# before the shoulders -> release -> arm finishes across the body while the
+# back leg comes off the rubber -> fielding position.
+# Hands and feet are targets (two-bone IK keeps limb lengths); `yh`/`ys` are
+# the facing of hips and shoulders in degrees (0 = third base, 90 = home).
+CAM_ELEV = math.radians(24)
+CAM_YAW = math.radians(18)    # broadcast camera sits a little off center: the plate side drifts left
+PITCHER_W, PITCHER_H, GROUND, RUBBER_X = 80, 92, 88, 48
+THIGH = SHIN = 17
+UPPER = FORE = 12
+SPINE = 21
+
+PITCH_KEYS = {   # frame: pose (vectors are (x, y, z))
+    0: dict(pelvis=(0, 33, 0), yh=8, ys=4, lean=(0, 0, 0),
+            lfoot=(1, 0, 9), rfoot=(-1, 0, -3), lknee=(1, 0, 0.3), rknee=(1, 0, -0.3),
+            lhand=(5, -9, 3), rhand=(5, -9, -3), lelb=(0.3, -1, 0.5), relb=(0.3, -1, -0.5)),
+    2: dict(pelvis=(0, 34, 0), yh=4, ys=0, lean=(0, 0, 0),
+            lfoot=(2, 3, 6), rfoot=(-1, 0, -3), lknee=(1, 0.3, 0.2), rknee=(1, 0, -0.3),
+            lhand=(6, -4, 2), rhand=(6, -4, -2), lelb=(0.2, -1, 0.6), relb=(0.2, -1, -0.6)),
+    4: dict(pelvis=(-1, 35, -1), yh=-14, ys=-18, lean=(-1, 0, -1),
+            lfoot=(4, 16, 2), rfoot=(-1, 0, -3), lknee=(1, 1, 0), rknee=(1, 0, -0.3),
+            lhand=(6, -3, 2), rhand=(6, -3, -2), lelb=(0, -1, 0.7), relb=(0, -1, -0.7)),
+    5: dict(pelvis=(-1, 35, 0), yh=-16, ys=-20, lean=(-1, 0, -1),
+            lfoot=(5, 19, 3), rfoot=(-1, 0, -3), lknee=(1, 1, 0), rknee=(1, 0, -0.3),
+            lhand=(6, -3, 2), rhand=(6, -3, -2), lelb=(0, -1, 0.7), relb=(0, -1, -0.7)),
+    6: dict(pelvis=(0, 31, 10), yh=-8, ys=-14, lean=(-1, 0, 0),
+            lfoot=(2, 9, 32), rfoot=(0, 0, -2), lknee=(1, 0.5, 0.5), rknee=(1, 0, 0),
+            lhand=(0, 1, 12), rhand=(3, -10, -7), lelb=(0, -0.3, 1), relb=(1, -0.5, -1)),
+    8: dict(pelvis=(0, 24, 22), yh=20, ys=-10, lean=(0, 0, 1),
+            lfoot=(0, 0, 50), rfoot=(1, 1, 0), lknee=(0.6, 0, 1), rknee=(0.5, -0.2, 1),
+            lhand=(-1, -1, 12), rhand=(5, 7, -6), lelb=(0, 0, 1), relb=(1, -0.2, -1)),
+    9: dict(pelvis=(0, 23, 27), yh=55, ys=30, lean=(0, -1, 4),
+            lfoot=(0, 0, 50), rfoot=(2, 2, 6), lknee=(0.3, 0, 1), rknee=(0.4, -0.3, 1),
+            lhand=(-3, -3, 8), rhand=(5, 9, -9), lelb=(-1, -1, 0.5), relb=(1, 0, -0.5)),
+    10: dict(pelvis=(0, 22, 31), yh=80, ys=88, lean=(0, -2, 8),
+             lfoot=(0, 0, 50), rfoot=(3, 4, 10), lknee=(0, 0, 1), rknee=(0.3, -0.5, 1),
+             lhand=(-5, -6, 4), rhand=(2, 10, 9), lelb=(-1, -1, 0), relb=(1, 0, -0.3)),
+    11: dict(pelvis=(0, 21, 34), yh=92, ys=104, lean=(-1, -3, 11),
+             lfoot=(0, 0, 50), rfoot=(4, 8, 14), lknee=(-0.1, 0, 1), rknee=(0.3, -0.8, 0.6),
+             lhand=(-6, -8, 3), rhand=(-3, -6, 14), lelb=(-1, -1, -0.2), relb=(0.5, -0.5, 1)),
+    12: dict(pelvis=(-1, 20, 37), yh=100, ys=118, lean=(-2, -5, 13),
+             lfoot=(0, 0, 50), rfoot=(4, 13, 20), lknee=(-0.2, 0, 1), rknee=(0.2, -1, 0.3),
+             lhand=(-6, -9, 2), rhand=(-12, -16, 10), lelb=(-1, -1, -0.3), relb=(0, -1, 1)),
+    14: dict(pelvis=(0, 27, 42), yh=90, ys=92, lean=(0, -1, 4),
+             lfoot=(-5, 0, 50), rfoot=(6, 0, 46), lknee=(-0.5, 0, 1), rknee=(0.5, 0, 1),
+             lhand=(-3, -4, 6), rhand=(3, -4, 6), lelb=(-1, -1, 0), relb=(1, -1, 0)),
 }
-# Release arm per slot: (upper arm, forearm) angles at frames 10 and 11, torso tilt.
+# Throwing hand (from the right shoulder) and trunk tilt at release, per arm slot.
+# tilt = lean of the head toward the glove side (+) or the throwing side (-).
 SLOTS = {
-    "over": ((80, 88), (60, 30), 102),
-    "three_quarter": ((45, 45), (20, 350), 98),
-    "side": ((8, 5), (350, 330), 86),
-    "under": ((330, 325), (320, 300), 72),
+    "over": dict(rhand=(1, 11, 9), tilt=7, drop=0),
+    "three_quarter": dict(rhand=(7, 8, 9), tilt=2, drop=0),
+    "side": dict(rhand=(12, 1, 8), tilt=-5, drop=3),
+    "under": dict(rhand=(9, -9, 9), tilt=-11, drop=6),
 }
+
+
+def _v(*a):
+    return tuple(float(x) for x in a)
+
+
+def add(a, b):
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def mul(a, k):
+    return (a[0] * k, a[1] * k, a[2] * k)
+
+
+def dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def norm(a):
+    n = math.sqrt(dot(a, a)) or 1.0
+    return mul(a, 1 / n)
+
+
+def ik(root, target, l1, l2, hint):
+    """Two-bone IK: middle joint between root and target, bent toward hint."""
+    d_vec = sub(target, root)
+    d = min(math.sqrt(dot(d_vec, d_vec)), l1 + l2 - 0.01) or 0.01
+    u = norm(d_vec)
+    target = add(root, mul(u, d))
+    a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+    h = math.sqrt(max(0.0, l1 * l1 - a * a))
+    pole = sub(hint, mul(u, dot(hint, u)))
+    pole = norm(pole) if dot(pole, pole) > 1e-6 else norm((0, 1, 0))
+    return add(add(root, mul(u, a)), mul(pole, h)), target
+
+
+def facing(deg):
+    r = math.radians(deg)
+    return (math.cos(r), 0.0, math.sin(r))
+
+
+def left_of(deg):
+    r = math.radians(deg)
+    return (-math.sin(r), 0.0, math.cos(r))
+
+
+def tween_vec(keys, n):
+    frames = sorted(keys)
+    out = []
+    for f in range(n):
+        k0 = max(k for k in frames if k <= f)
+        later = [k for k in frames if k > f]
+        if not later:
+            out.append(keys[k0])
+            continue
+        k1 = later[0]
+        t = (f - k0) / (k1 - k0)
+        t = t * t * (3 - 2 * t)
+        a, b = keys[k0], keys[k1]
+        out.append({k: (a[k] + (b[k] - a[k]) * t) if isinstance(a[k], (int, float))
+                    else tuple(x + (y - x) * t for x, y in zip(a[k], b[k])) for k in a})
+    return out
 
 
 def pitch_poses(slot):
     keys = {f: dict(p) for f, p in PITCH_KEYS.items()}
-    (u10, f10), (u11, f11), tilt = SLOTS[slot]
-    keys[10].update(rup_a=u10, rfo_a=f10, torso_a=tilt)
-    keys[11].update(rup_a=u11, rfo_a=f11, torso_a=tilt + (4 if tilt >= 90 else -4))
-    if slot in ("side", "under"):
-        drop = 2 if slot == "side" else 4             # lower, wider stride
-        keys[10]["lth_a"] += drop * 2
-        keys[11]["lth_a"] += drop * 2
-        keys[8]["rup_a"] = {"side": 0, "under": 340}[slot]
-        keys[8]["rfo_a"] = {"side": 60, "under": 20}[slot]
-    return tween(keys, PITCH_FRAMES)
+    s = SLOTS[slot]
+    rel = keys[10]
+    rel["rhand"] = s["rhand"]
+    rel["lean"] = (rel["lean"][0] - s["tilt"], rel["lean"][1] - abs(s["tilt"]) * 0.3, rel["lean"][2])
+    rel["pelvis"] = add(rel["pelvis"], (0, -s["drop"], 0))
+    keys[9]["pelvis"] = add(keys[9]["pelvis"], (0, -s["drop"] * 0.6, 0))
+    if slot in ("side", "under"):          # arm lays back lower and wider for low slots
+        keys[9]["rhand"] = (9, 2 if slot == "side" else -5, -7)
+        keys[9]["lean"] = add(keys[9]["lean"], (-s["tilt"] * 0.5, 0, 0))
+    return tween_vec(keys, PITCH_FRAMES)
 
 
-def draw_pitcher(team, p, frame, slot):
+def project(p):
+    """World point -> sprite pixel (x, y) and depth (bigger = farther)."""
+    x, y, z = p
+    sx = RUBBER_X + x * math.cos(CAM_YAW) - z * math.sin(CAM_YAW)
+    depth = x * math.sin(CAM_YAW) + z * math.cos(CAM_YAW)
+    sy = GROUND - (y * math.cos(CAM_ELEV) + depth * math.sin(CAM_ELEV))
+    return (sx, sy), depth
+
+
+def skeleton(p):
+    pelvis = _v(*p["pelvis"])
+    fh, lh = facing(p["yh"]), left_of(p["yh"])
+    fs, ls = facing(p["ys"]), left_of(p["ys"])
+    lhip, rhip = add(pelvis, mul(lh, 5)), add(pelvis, mul(lh, -5))
+    chest = add(add(pelvis, (0, SPINE, 0)), p["lean"])
+    lsh, rsh = add(chest, mul(ls, 8)), add(chest, mul(ls, -8))
+    head = add(chest, add((0, 9, 0), mul(p["lean"], 0.4)))
+    lknee, lfoot = ik(lhip, _v(*p["lfoot"]), THIGH, SHIN, _v(*p["lknee"]))
+    rknee, rfoot = ik(rhip, _v(*p["rfoot"]), THIGH, SHIN, _v(*p["rknee"]))
+    lelb, lhand = ik(lsh, add(lsh, p["lhand"]), UPPER, FORE, _v(*p["lelb"]))
+    relb, rhand = ik(rsh, add(rsh, p["rhand"]), UPPER, FORE, _v(*p["relb"]))
+    return dict(pelvis=pelvis, chest=chest, head=head, fs=fs, lhip=lhip, rhip=rhip, lsh=lsh, rsh=rsh,
+                lknee=lknee, lfoot=lfoot, rknee=rknee, rfoot=rfoot, lelb=lelb, lhand=lhand, relb=relb, rhand=rhand)
+
+
+def draw_pitcher(team, p, frame):
     cap, dark = TEAMS[team]
-    im = Image.new("RGBA", (68, 84), (0, 0, 0, 0))
+    im = Image.new("RGBA", (PITCHER_W, PITCHER_H), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    thigh, shin, up, fore, torso = 15, 15, 10, 10, 22 * p["lean"]
-    # build with the hip at y=0, then drop so the planted foot touches the ground
-    hip = (p["hx"], 0.0)
-    perp = p["torso_a"] - 90
-    lhip, rhip = step(hip, perp + 180, 5), step(hip, perp, 5)
-    lknee = step(lhip, p["lth_a"], thigh)
-    lfoot = step(lknee, p["lsh_a"], shin)
-    rknee = step(rhip, p["rth_a"], thigh)
-    rfoot = step(rknee, p["rsh_a"], shin)
-    feet = {"l": lfoot[1], "r": rfoot[1], "both": max(lfoot[1], rfoot[1])}[p["plant"]]
-    dy = 80 - feet
+    s = skeleton(p)
+    P = {k: project(v)[0] for k, v in s.items() if k != "fs"}
+    Z = {k: project(v)[1] for k, v in s.items() if k != "fs"}
+    fs = s["fs"]
+    parts = []   # (depth, draw function); far parts drawn first
 
-    def m(pt):
-        return (pt[0], pt[1] + dy)
-    hip, lhip, rhip, lknee, lfoot, rknee, rfoot = map(m, (hip, lhip, rhip, lknee, lfoot, rknee, rfoot))
-    neck = step(hip, p["torso_a"], torso)
-    lsh, rsh = step(neck, perp + 180, 8), step(neck, perp, 8)
-    relb = step(rsh, p["rup_a"], up)
-    rhand = step(relb, p["rfo_a"], fore)
-    lelb = step(lsh, p["lup_a"], up)
-    lhand = step(lelb, p["lfo_a"], fore)
-    head = step(neck, p["torso_a"], 8)
+    def leg(side, col):
+        hip, kn, ft = P[side + "hip"], P[side + "knee"], P[side + "foot"]
 
-    def throwing_arm():
-        limb(d, rsh, relb, 5, WHITE)
-        limb(d, relb, rhand, 4, WHITE)
-        d.rectangle([rhand[0] - 1.5, rhand[1] - 1.5, rhand[0] + 1.5, rhand[1] + 1.5], fill=SKIN)
-        if frame < RELEASE_FRAME:
-            d.rectangle([rhand[0] - 0.5, rhand[1] - 0.5, rhand[0] + 0.5, rhand[1] + 0.5], fill=WHITE)
+        def f():
+            limb(d, hip, kn, 7, col)
+            limb(d, kn, ft, 6, col)
+            limb(d, ((kn[0] + 2 * ft[0]) / 3, (kn[1] + 2 * ft[1]) / 3), ft, 6, dark)   # sock
+            d.rectangle([ft[0] - 3, ft[1] - 1, ft[0] + 3, ft[1] + 1], fill=OUTLINE)   # spikes
+        parts.append(((Z[side + "hip"] + Z[side + "knee"] + Z[side + "foot"]) / 3, f))
 
-    def glove_arm():
-        limb(d, lsh, lelb, 5, WHITE)
-        limb(d, lelb, lhand, 4, WHITE)
-        d.ellipse([lhand[0] - 3.5, lhand[1] - 3, lhand[0] + 3.5, lhand[1] + 3], fill=GLOVE)
+    def arm(side, col):
+        sh, el, hd = P[side + "sh"], P[side + "elb"], P[side + "hand"]
 
-    # legs: back (pivot) leg first, then the stride leg
-    for hp, kn, ft in ((rhip, rknee, rfoot), (lhip, lknee, lfoot)):
-        limb(d, hp, kn, 7, WHITE)
-        limb(d, kn, ft, 6, WHITE)
-        sock = step(ft, 90, 3)
-        limb(d, sock, ft, 6, dark)
-        d.rectangle([ft[0] - 3, ft[1] - 1, ft[0] + 3, ft[1] + 1], fill=OUTLINE)    # spikes
-    if not p["arm_front"]:      # hands at the chest or arm across the body: hidden behind the back
-        throwing_arm()
-        if frame < RELEASE_FRAME:
-            glove_arm()
-    # torso: quad from shoulders to hips, shaded on the glove side
-    d.polygon([lsh, rsh, step(rhip, p["torso_a"], 2), step(lhip, p["torso_a"], 2)], fill=WHITE)
-    d.polygon([lsh, step(lsh, perp, 3), step(lhip, perp + 0, 3), lhip], fill=SHADE)
-    belt0, belt1 = step(lhip, p["torso_a"], 2), step(rhip, p["torso_a"], 2)
-    d.line([belt0, belt1], fill=dark, width=3)
-    num = step(hip, p["torso_a"], torso * 0.55)
-    d.rectangle([num[0] - 3, num[1] - 4, num[0] + 3, num[1] + 4], fill=cap)
-    d.rectangle([num[0] - 1, num[1] - 2, num[0] + 1, num[1] + 2], fill=WHITE)
-    # head from behind: neck, hair, cap with brim edge
-    d.ellipse([head[0] - 7, head[1] - 8, head[0] + 7, head[1] + 8], fill=SKIN)
-    d.rectangle([head[0] - 5, head[1] - 1, head[0] + 5, head[1] + 5], fill=HAIR)
-    d.pieslice([head[0] - 8, head[1] - 9, head[0] + 8, head[1] + 7], 180, 360, fill=cap)
-    d.rectangle([head[0] - 8, head[1] - 2, head[0] + 8, head[1]], fill=cap)
-    if p["arm_front"] or frame >= RELEASE_FRAME:
-        glove_arm()
-    if p["arm_front"]:
-        throwing_arm()
+        def f():
+            limb(d, sh, el, 5, col)
+            limb(d, el, hd, 4, col)
+            if side == "l":
+                d.ellipse([hd[0] - 3.5, hd[1] - 3, hd[0] + 3.5, hd[1] + 3], fill=GLOVE)
+            else:
+                d.rectangle([hd[0] - 1.5, hd[1] - 1.5, hd[0] + 1.5, hd[1] + 1.5], fill=SKIN)
+                if frame < RELEASE_FRAME:
+                    d.point([hd], fill=WHITE)
+        parts.append(((Z[side + "sh"] + Z[side + "elb"] + Z[side + "hand"]) / 3, f))
+
+    # the far leg/arm of each pair is shaded so the two read apart
+    lfar = Z["lhip"] > Z["rhip"]
+    leg("l", SHADE if lfar else WHITE)
+    leg("r", WHITE if lfar else SHADE)
+    afar = Z["lsh"] > Z["rsh"]
+    arm("l", SHADE if afar else WHITE)
+    arm("r", WHITE if afar else SHADE)
+
+    def torso():
+        lsh, rsh, lhip, rhip = P["lsh"], P["rsh"], P["lhip"], P["rhip"]
+        # widen the outline a little so a side-on body still has volume
+        cx = (lsh[0] + rsh[0] + lhip[0] + rhip[0]) / 4
+        def wid(pt, k):
+            return (cx + (pt[0] - cx) * k + (3 if pt[0] >= cx else -3), pt[1])
+        quad = [wid(lsh, 1), wid(rsh, 1), wid(rhip, 1), wid(lhip, 1)]
+        top = ((lsh[0] + rsh[0]) / 2, (lsh[1] + rsh[1]) / 2)
+        bot = ((lhip[0] + rhip[0]) / 2, (lhip[1] + rhip[1]) / 2)
+        d.line([top, bot], fill=WHITE, width=12)          # chest depth when side-on
+        d.polygon(quad, fill=WHITE)
+        belt = [(lhip[0], lhip[1] - 2), (rhip[0], rhip[1] - 2)]
+        d.line([wid(belt[0], 1), wid(belt[1], 1)], fill=dark, width=3)
+        back = fs[2]           # >0: chest faces away, the back (and number) faces the camera
+        if back > 0.35:
+            mid = ((lsh[0] + rsh[0] + lhip[0] + rhip[0]) / 4, (lsh[1] + rsh[1]) / 2 * 0.45 + (lhip[1] + rhip[1]) / 2 * 0.55)
+            w = 3 * back
+            d.rectangle([mid[0] - w, mid[1] - 4, mid[0] + w, mid[1] + 4], fill=cap)
+            if w >= 2:
+                d.rectangle([mid[0] - w + 2, mid[1] - 2, mid[0] + w - 2, mid[1] + 2], fill=WHITE)
+    parts.append(((Z["lsh"] + Z["rsh"] + Z["lhip"] + Z["rhip"]) / 4, torso))
+
+    def head():
+        h = P["head"]
+        d.ellipse([h[0] - 7, h[1] - 8, h[0] + 7, h[1] + 7], fill=SKIN)
+        # hair on the back of the head, away from where he looks (home plate, up the screen)
+        d.rectangle([h[0] - 5, h[1] - 1, h[0] + 5, h[1] + 5], fill=HAIR)
+        d.pieslice([h[0] - 8, h[1] - 9, h[0] + 8, h[1] + 7], 180, 360, fill=cap)
+        d.rectangle([h[0] - 8, h[1] - 2, h[0] + 8, h[1]], fill=cap)
+        side = 1 if fs[0] >= 0 else -1          # brim sticks out toward the side he faces
+        if abs(fs[0]) > 0.3:
+            x0, x1 = sorted((h[0] + side * 6, h[0] + side * 10))
+            d.rectangle([x0, h[1] - 2, x1, h[1]], fill=cap)
+    parts.append((Z["head"] - 0.5, head))
+
+    for _, f in sorted(parts, key=lambda t: -t[0]):
+        f()
     return outline(im)
+
+
+def release_points():
+    """Hand at release and front foot at landing, in sprite pixels (for game_screen.gd)."""
+    out = {}
+    for slot in SLOTS:
+        s = skeleton(pitch_poses(slot)[RELEASE_FRAME])
+        out[slot] = tuple(round(v) for v in project(s["rhand"])[0])
+    s = skeleton(pitch_poses("three_quarter")[STRIDE_FRAME])
+    out["stride_foot"] = tuple(round(v) for v in project(s["lfoot"])[0])
+    return out
 
 
 # ------------------------------------------------------------------ batter
@@ -337,7 +479,7 @@ def main():
     bat_poses = tween(BAT_KEYS, BATTER_FRAMES)
     for team in TEAMS:
         for slot in SLOTS:
-            frames = [draw_pitcher(team, p, i, slot) for i, p in enumerate(pitch_poses(slot))]
+            frames = [draw_pitcher(team, p, i) for i, p in enumerate(pitch_poses(slot))]
             save_both_hands(frames, f"pitcher_{slot}_{{hand}}_{team}.png")
             n += 2
         save_both_hands([draw_batter(team, p) for p in bat_poses], f"batter_{{hand}}_{team}.png")
@@ -347,6 +489,7 @@ def main():
         n += 5
     umpire().save(OUT / "umpire.png")
     print("wrote", n + 1, "sprites to", OUT)
+    print("game_screen.gd RELEASE_HAND / stride foot:", release_points())
 
 
 if __name__ == "__main__":
