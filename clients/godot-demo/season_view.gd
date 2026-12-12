@@ -131,7 +131,7 @@ func _schedule() -> void:
 		name.clip_text = true
 		h.add_child(name)
 		var parts := PackedStringArray()
-		for b in m.results_by_week.get(int(s["week"]), []):
+		for b in m.state.get("results", {}).get(str(int(s["week"])), []):
 			parts.append("%s %d:%d %s" % [{"W": "승", "L": "패", "T": "무"}[b["result"]], b["us"], b["them"], b["opponent"]])
 		var txt := "  ".join(parts)
 		if on:

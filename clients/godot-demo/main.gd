@@ -37,7 +37,6 @@ var _pid := -1
 
 var state := {}
 var schedule := []          # 52 weeks, from the bridge
-var results_by_week := {}   # week -> our box scores, for the season screen
 var group := "pitcher"
 var selected_id := ""
 var tab_index := 0
@@ -56,6 +55,7 @@ var detail_portrait: Portrait
 var roster_view: Control
 var season_view
 var result_popup
+var save_popup
 var view_buttons := {}
 var timeline: HBoxContainer
 
@@ -79,6 +79,8 @@ func _ready() -> void:
 	schedule = _call({"cmd": "schedule"}).get("weeks", [])
 	_render()
 	_log("[color=#6b6155]엔진 연결됨. 훈련을 정하고 '한 주 진행'을 누르세요.[/color]")
+	if not _call({"cmd": "saves"}).get("slots", {}).is_empty():
+		save_popup.open("이어하기")
 	_run_automation()
 
 
@@ -118,7 +120,9 @@ func _start_bridge() -> bool:
 		var out := []
 		var code := OS.execute(c[0], c[1] + ["-c", probe], out, true)
 		if code == 0:
-			var proc := OS.execute_with_pipe(c[0], c[1] + ["-u", "-c", setup + "from hsb.bridge import main; main()"])
+			var args: Array = c[1] + ["-u", "-c", setup + "from hsb.bridge import main; main()",
+				"--saves-dir", OS.get_user_data_dir().path_join("saves")]
+			var proc := OS.execute_with_pipe(c[0], args)
 			if not proc.is_empty():
 				_io = proc["stdio"]
 				_pid = proc["pid"]
@@ -271,6 +275,10 @@ func _build_ui() -> void:
 	var skip := _button("다음 경기까지  ▶▶", Color.TRANSPARENT, Color("#f6f1e6"), _advance_to_next_game)
 	skip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(skip)
+	var sv := _button("저장", Color.TRANSPARENT, Color("#f6f1e6"), func(): save_popup.open())
+	sv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sv.tooltip_text = "저장 / 불러오기 (Ctrl+S)"
+	hb.add_child(sv)
 
 	# season timeline: one cell per week, coloured by phase
 	var tl := PanelContainer.new()
@@ -300,6 +308,9 @@ func _build_ui() -> void:
 	result_popup = preload("res://result_popup.gd").new()
 	add_child(result_popup)
 	result_popup.build(self)
+	save_popup = preload("res://save_popup.gd").new()
+	add_child(save_popup)
+	save_popup.build(self)
 
 	# left column: roster + log
 	var left := VBoxContainer.new()
@@ -454,6 +465,8 @@ func _render() -> void:
 		return
 	school_label.text = "%s 야구부" % state["school"]
 	week_label.text = "%d년 %s · %s" % [state["year"], state["month"], state["label"]]
+	if state.get("ironman", false):
+		week_label.text += " · 아이언맨"
 	for g in group_buttons:
 		group_buttons[g].button_pressed = (g == group)
 	for v in view_buttons:
@@ -726,7 +739,10 @@ func _set_view(v: String) -> void:
 
 
 func _unhandled_key_input(ev: InputEvent) -> void:
-	if ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible:
+	if ev.pressed and not ev.echo and ev.keycode == KEY_S and ev.ctrl_pressed:
+		save_popup.open()
+		get_viewport().set_input_as_handled()
+	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible:
 		_on_advance()
 		get_viewport().set_input_as_handled()
 
@@ -782,13 +798,11 @@ func _advance() -> Dictionary:
 	for p in state["roster"]:
 		before[p["id"]] = p
 	var label: String = state["label"]
-	var played_week: int = state["week"]
 	var reply := _call({"cmd": "advance"})
 	if reply.is_empty():
 		return {}
 	state = reply["state"]
-	if reply["box"].size():
-		results_by_week[played_week] = reply["box"]
+
 	last_deltas = {}
 	var lines := []
 	var order: Array = _players() + state["roster"].filter(func(q): return q["is_pitcher"] != (group == "pitcher"))
@@ -825,6 +839,15 @@ func _advance() -> Dictionary:
 	return reply
 
 
+## After loading a save or starting a new game.
+func _on_new_state(new_state: Dictionary, message: String) -> void:
+	state = new_state
+	last_deltas = {}
+	selected_id = ""
+	_render()
+	_log("[b][color=#1f5c3a]%s[/color][/b]" % message)
+
+
 func _log(text: String) -> void:
 	log_text.append_text(text + "\n")
 
@@ -856,6 +879,14 @@ func _run_automation() -> void:
 		result_popup.close()
 	if args.get("view", "") == "season":
 		_set_view("season")
+	if args.has("save"):
+		_call({"cmd": "save", "slot": args["save"]})
+	if args.has("load"):
+		save_popup._load(args["load"])
+	if args.has("saves"):
+		save_popup.open()
+	elif save_popup.visible:
+		save_popup.hide()
 	var players := _players()
 	var idx := int(args.get("select", "0"))
 	if idx < players.size():
