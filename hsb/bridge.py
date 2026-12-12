@@ -7,6 +7,9 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "assign", "player_id": "p1a2b", "focus": "pitch", "pitch": "slider"}
     {"cmd": "advance"}         -> games, box scores, news, tournament, new state
     {"cmd": "schedule"}        -> the 52-week calendar
+    {"cmd": "scout"}           -> map scouting screen data (scouting.MapScouting.view)
+    {"cmd": "scout_plan", "actions": [{"kind": "school", "id": "m03"}, ...]}  -> this week's trips
+    {"cmd": "scout_config", "mark_legends": true}   -> beginner toggle, cap display
     {"cmd": "saves"}           -> every save slot and what is in it
     {"cmd": "save", "slot": "1"}
     {"cmd": "load", "slot": "1"}
@@ -28,7 +31,7 @@ import sys
 import zlib
 
 from .calendar import CALENDAR, TOURNAMENTS
-from .engine import Engine
+from .engine import COACH_HOURS_PER_WEEK, Engine
 from .game import GameResult
 from .player import Player
 from .saves import SaveError, list_slots, load_slot, save_slot
@@ -146,6 +149,20 @@ def state(engine: Engine) -> dict:
     }
 
 
+def scout(engine: Engine) -> dict:
+    sc = engine.hooks.scouting
+    v = sc.view(engine)
+    for d in v["prospects"]:
+        if d["stage"] == "confirmed":
+            d["look"] = look(sc.prospect(d["id"]).player)
+    planned = sc.plan(engine, sc.actions)
+    v["hours"] = {"budget": COACH_HOURS_PER_WEEK, "planned": planned,
+                  "observation": sum(engine.observation_hours.values()),
+                  "reserved": engine.reserved_hours()}
+    v["phase"], v["label"], v["region"] = engine.spec.phase, engine.spec.label, engine.world.user_team.region
+    return v
+
+
 class Session:
     """The engine being played plus how it is saved."""
 
@@ -187,6 +204,14 @@ def handle(session: Session, msg: dict) -> dict:
         return {**state(engine), "ironman": session.ironman}
     if cmd == "schedule":
         return {"weeks": schedule(), "tournaments": {k: v["name"] for k, v in TOURNAMENTS.items()}}
+    if cmd == "scout":
+        return scout(engine)
+    if cmd == "scout_plan":
+        engine.set_scout_actions(msg.get("actions", []))
+        return scout(engine)
+    if cmd == "scout_config":
+        engine.hooks.scouting.set_config(**{k: v for k, v in msg.items() if k != "cmd"})
+        return scout(engine)
     if cmd == "saves":
         return {"slots": list_slots(session.saves_dir), "ironman": session.ironman}
     if cmd == "save":

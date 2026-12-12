@@ -24,10 +24,24 @@ from typing import Callable
 
 from .engine import Engine
 
-SAVE_VERSION = 1
+SAVE_VERSION = 2
 SUFFIX = ".hsbsave"
+
+
+def _v1_map_scouting(engine: Engine) -> Engine:
+    """v2 added map scouting: give a v1 save a fresh MapScouting (map and
+    legends seeded from the world, as for a new save)."""
+    from .hooks import LegendSeedSource
+    from .scouting import MapScouting
+    sc = MapScouting()
+    engine.hooks.scouting = sc
+    engine.hooks.recruits = [sc] + [r for r in engine.hooks.recruits if not isinstance(r, LegendSeedSource)]
+    sc.setup(engine)
+    return engine
+
+
 # version -> function upgrading the unpickled engine to version + 1
-MIGRATIONS: dict[int, Callable[[Engine], Engine]] = {}
+MIGRATIONS: dict[int, Callable[[Engine], Engine]] = {1: _v1_map_scouting}
 
 _SLOT_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 

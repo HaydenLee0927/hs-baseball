@@ -22,7 +22,7 @@ const POS_KO := {"P": "투수", "C": "포수", "1B": "1루", "2B": "2루", "3B":
 	"SS": "유격", "LF": "좌익", "CF": "중견", "RF": "우익"}
 const ARM_SLOT_KO := {"over": "오버핸드", "three_quarter": "스리쿼터", "side": "사이드암", "under": "언더핸드"}
 const ORIGIN_KO := {"random": "일반 입학", "legend": "전설 유망주", "sibling": "졸업생 동생",
-	"son": "졸업생 아들", "transfer": "전학생"}
+	"son": "졸업생 아들", "transfer": "전학생", "scouted": "스카우트 영입"}
 const PITCHER_COLS := [["", 30], ["이름", 96], ["학년", 40], ["투", 30], ["구속", 50], ["구위", 44],
 	["제구", 44], ["스태", 44], ["주무기", 108], ["피로", 44], ["이번 주 훈련", 0]]
 const HITTER_COLS := [["", 30], ["이름", 96], ["학년", 40], ["위치", 44], ["컨택", 44], ["파워", 44],
@@ -54,6 +54,7 @@ var log_text: RichTextLabel
 var detail_portrait: Portrait
 var roster_view: Control
 var season_view
+var scout_view
 var result_popup
 var save_popup
 var view_buttons := {}
@@ -258,7 +259,7 @@ func _build_ui() -> void:
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 6)
 	titles.add_child(nav)
-	for v in [["roster", "선수단"], ["season", "시즌"]]:
+	for v in [["roster", "선수단"], ["season", "시즌"], ["scout", "스카우트"]]:
 		var b := _toggle(v[1], _set_view.bind(v[0]), true)
 		nav.add_child(b)
 		view_buttons[v[0]] = b
@@ -305,6 +306,10 @@ func _build_ui() -> void:
 	season_view.build(self)
 	season_view.hide()
 	views.add_child(season_view)
+	scout_view = preload("res://scout_view.gd").new()
+	scout_view.build(self)
+	scout_view.hide()
+	views.add_child(scout_view)
 	result_popup = preload("res://result_popup.gd").new()
 	add_child(result_popup)
 	result_popup.build(self)
@@ -470,10 +475,12 @@ func _render() -> void:
 	for g in group_buttons:
 		group_buttons[g].button_pressed = (g == group)
 	for v in view_buttons:
-		view_buttons[v].button_pressed = (v == "season") == season_view.visible
+		view_buttons[v].button_pressed = {"roster": roster_view, "season": season_view, "scout": scout_view}[v].visible
 	_render_timeline()
 	if season_view.visible:
 		season_view.refresh()
+	if scout_view.visible:
+		scout_view.refresh()
 	var players := _players()
 	if _find(selected_id).is_empty() or _find(selected_id)["is_pitcher"] != (group == "pitcher"):
 		selected_id = players[0]["id"] if players.size() else ""
@@ -735,6 +742,7 @@ func _bar_row(label: String, v: float, lo: float, hi: float, delta := 0.0, shown
 func _set_view(v: String) -> void:
 	roster_view.visible = v == "roster"
 	season_view.visible = v == "season"
+	scout_view.visible = v == "scout"
 	_render()
 
 
@@ -879,6 +887,34 @@ func _run_automation() -> void:
 		result_popup.close()
 	if args.get("view", "") == "season":
 		_set_view("season")
+	if args.get("view", "") == "scout":   # --scoutweeks=N: scout automatically for N weeks first
+		_set_view("scout")
+		if args.has("legends"):
+			_call({"cmd": "scout_config", "mark_legends": true})
+		for i in int(args.get("scoutweeks", "0")):
+			scout_view.refresh()
+			scout_view.auto_week()
+			_advance()
+			result_popup.close()
+		scout_view.refresh()
+		if args.has("scoutweeks"):      # show a plan for the current week too
+			scout_view.auto_week()
+			for t in scout_view.data.get("tournaments", []):
+				if t["this_week"]:
+					scout_view.selected_map = {"kind": "tournament", "item": t}
+		if args.has("interview"):      # --interview: meet the first confirmed prospect, promise a spot
+			for p in scout_view.data.get("prospects", []):
+				if p["stage"] == "confirmed":
+					_call({"cmd": "scout_plan", "actions": [{"kind": "interview", "id": p["id"], "offer": ["starter"]}]})
+					_advance()
+					result_popup.close()
+					scout_view.refresh()
+					scout_view.selected_prospect = p["id"]
+					break
+		if args.has("pick"):           # --pick=N selects the N-th prospect
+			var ps: Array = scout_view.data.get("prospects", [])
+			if int(args["pick"]) < ps.size():
+				scout_view.selected_prospect = ps[int(args["pick"])]["id"]
 	if args.has("save"):
 		_call({"cmd": "save", "slot": args["save"]})
 	if args.has("load"):

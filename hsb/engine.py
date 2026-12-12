@@ -79,6 +79,8 @@ class Engine:
         self.results: list[GameResult] = []            # this school year's games
         if not world.league_rounds:
             self._start_year()
+        if hasattr(self.hooks.scouting, "setup"):
+            self.hooks.scouting.setup(self)   # map, legends' schools: fixed per save
 
     @classmethod
     def new(cls, seed: int = 1, hooks: Hooks | None = None, **world_kwargs) -> "Engine":
@@ -137,8 +139,22 @@ class Engine:
         Hours spent scouting are hours not spent at practice, so the user's
         team trains less efficiently that week.
         """
-        self._check_budget(hours + sum(self.observation_hours.values()))
+        self._check_budget(hours + sum(self.observation_hours.values()) + self.reserved_hours())
         self.scouting_hours = hours
+
+    def set_scout_actions(self, actions: list[dict]) -> None:
+        """Plan this week's map scouting (scouting.MapScouting), for this week only:
+        {"kind": "tournament" | "school" | "interview" | "network", "id": ..., "offer": [...]}.
+        Each action costs coach hours (scouting.ACTION_HOURS) from the weekly budget."""
+        hours = self.hooks.scouting.plan(self, actions)
+        self._check_budget(hours + sum(self.observation_hours.values()) + self.reserved_hours())
+        self.hooks.scouting.actions = [dict(a) for a in actions]
+        self.scouting_hours = hours
+
+    def reserved_hours(self) -> float:
+        """Coach hours owed every week to promises (개인 지도 약속)."""
+        f = getattr(self.hooks.scouting, "reserved_hours", None)
+        return f(self) if f else 0.0
 
     def set_observation(self, player_id: str, hours: float) -> None:
         """Spend coach hours each week watching one of your own players (선수 관찰).
@@ -146,7 +162,7 @@ class Engine:
         if player_id not in {p.id for p in self.world.user_team.roster}:
             raise KeyError(f"{player_id} is not on the user's team")
         others = sum(h for pid, h in self.observation_hours.items() if pid != player_id)
-        self._check_budget(self.scouting_hours + others + hours)
+        self._check_budget(self.scouting_hours + others + hours + self.reserved_hours())
         if hours:
             self.observation_hours[player_id] = hours
         else:
@@ -159,7 +175,7 @@ class Engine:
 
     def coach_hours_away(self) -> float:
         """Coach hours not spent at practice this week (scouting + observation)."""
-        return self.scouting_hours + sum(self.observation_hours.values())
+        return self.scouting_hours + sum(self.observation_hours.values()) + self.reserved_hours()
 
     def training_factor(self, team: Team) -> float:
         """Share of the week's training this team actually gets."""
@@ -221,13 +237,17 @@ class Engine:
         report = WeekReport(w.year, w.week, spec.month, spec.phase, spec.label)
 
         # 1. training, scouting and growth
-        if self.scouting_hours:
-            report.events += self.hooks.scouting.scout_week(self, self.scouting_hours, self.rng)
+        scout = self.hooks.scouting
+        one_week = bool(getattr(scout, "actions", None))     # map actions last one week
+        if self.scouting_hours or hasattr(scout, "actions"):
+            report.events += scout.scout_week(self, self.scouting_hours, self.rng)
         self._observe(report)
+        player_factor = getattr(scout, "training_factor", lambda p: 1.0)
         for team in w.teams:
             days = self.training_factor(team)
             for p in team.roster:
-                if train_week(p, self._assignment(team, p), self.rng, days_factor=days) == "injury":
+                d = days * player_factor(p) if team.is_user else days
+                if train_week(p, self._assignment(team, p), self.rng, days_factor=d) == "injury":
                     report.events.append(Event("injury", f"{p.name} 훈련 중 부상 ({p.injury_weeks}주)",
                                                team.id, p.id))
                 grow_body(p, w.week)
@@ -245,6 +265,11 @@ class Engine:
             self._recruit(report)
         elif spec.event == "graduation":
             self._graduate(report)
+
+        if hasattr(scout, "after_week"):                     # promises made while recruiting
+            report.events += scout.after_week(self, report.user_games(w.user_team_id))
+        if one_week:
+            self.scouting_hours = 0.0
 
         # 3. special events
         report.events += self.hooks.events.on_week(self, spec, self.rng)
@@ -386,17 +411,23 @@ class Engine:
             for team_id, p in source.recruits(self, next_year, self.rng):
                 p.school_id = team_id
                 w.incoming.setdefault(team_id, []).append(p)
-                if p.origin != "random":
+                if p.origin not in ("random", "scouted"):     # scouting reports its own
                     kind = {"legend": "legend_arrival", "sibling": "alumni_return",
                             "son": "alumni_return"}.get(p.origin, p.origin)
                     report.events.append(Event(kind, f"{w.team(team_id).name}: {p.name} 입학 예정 ({p.origin})",
                                                team_id, p.id))
+        scout = self.hooks.scouting
+        if hasattr(scout, "after_commit"):
+            report.events += scout.news
+            scout.news = []
+            scout.after_commit(self)          # next class (now 중2) becomes scoutable
 
     def _graduate(self, report: WeekReport) -> None:
         w = self.world
         for team in w.teams:
             leaving = [p for p in team.roster if p.grade == 3]
             team.roster = [p for p in team.roster if p.grade != 3]
+            team.promised = tuple(pid for pid in team.promised if pid not in {p.id for p in leaving})
             for p in leaving:
                 rnd, pick = w.draft_results.get(p.id, (None, None))
                 w.graduates.append(GraduateRecord(
@@ -428,6 +459,8 @@ class Engine:
         w.season_stats.clear()
         self.results.clear()
         self._start_year()
+        if hasattr(self.hooks.scouting, "new_year"):
+            self.hooks.scouting.new_year(self)
 
     def _start_year(self) -> None:
         w = self.world
