@@ -9,6 +9,7 @@ import pytest
 
 from hsb import Assignment, Engine
 from hsb import rules
+from hsb.calendar import TOURNAMENTS
 from hsb.competitions import round_robin_rounds, run_knockout, simple_play
 from hsb.constitution import roll_constitution
 from hsb.player import SUPINATION_PITCHES, generate_player
@@ -68,7 +69,7 @@ def test_year_rollover(year_engine):
     w = eng.world
     assert w.week == 0 and w.year == w.start_year + 1
     assert len(reports) == 52
-    assert {h["tournament"] for h in w.history} == {"cheongun", "baekrok", "mugung"}
+    assert {h["tournament"] for h in w.history} == set(TOURNAMENTS)
     grades = Counter(p.grade for p in w.user_team.roster)
     assert set(grades) == {1, 2, 3}
     assert w.graduates and all(g.year == w.start_year for g in w.graduates)
@@ -121,6 +122,7 @@ def test_scouting_hours_cost_training():
 
 def test_serialize_hides_constitution():
     eng = Engine.new(seed=1)
+    eng.advance_week()                   # week 0 is preseason training
     report = eng.advance_week()
     data = to_data(report)
     assert data["games"]
@@ -130,19 +132,29 @@ def test_serialize_hides_constitution():
     assert to_json(report)
 
 
+def _next_user_game(eng, team):
+    """Advance until the user's school plays (league rounds have byes)."""
+    while True:
+        games = eng.advance_week().user_games(team.id)
+        if games:
+            return games[0]
+
+
 def test_rest_week_keeps_tired_ace_off_the_mound():
     eng = Engine.new(seed=42)
     team = eng.world.user_team
     ace = team.pitchers_for(0)[0]
+    eng.advance_week()                   # preseason week
     ace.fatigue = 75.0
     eng.set_assignment(ace.id, Assignment("rest"))
-    for _ in range(2):   # both are league weeks
+    for _ in range(2):
         before = ace.fatigue
-        game, = eng.advance_week().user_games(team.id)
+        game = _next_user_game(eng, team)
         assert ace.id not in {line.player_id for line in game.pitching[team.id]}
-        assert ace.fatigue <= before - 25
+        assert ace.fatigue <= max(0.0, before - 25)
     eng.set_assignment(ace.id, Assignment("control"))
-    game, = eng.advance_week().user_games(team.id)
+    ace.fatigue = 0.0
+    game = _next_user_game(eng, team)
     assert game.pitching[team.id][0].player_id == ace.id
 
 
@@ -172,3 +184,73 @@ def test_fielding_and_speed_count_in_hitter_score():
     fast.speed += 25
     assert hitter_score(glove, staff, seed=1, n_pa=300) > base
     assert hitter_score(fast, staff, seed=1, n_pa=300) > base
+
+
+def test_user_pitching_plan_is_followed():
+    from hsb.staff import PitchingPlan
+    eng = Engine.new(seed=5)
+    team = eng.world.user_team
+    arms = [p for p in team.roster if p.is_pitcher]
+    worst = min(arms, key=lambda p: p.pitching_rating())
+    others = [p.id for p in arms if p is not worst]
+    eng.set_pitching_plan(PitchingPlan(roles={worst.id: "starter"}, rotation=[worst.id],
+                                       bullpen=others, pitch_targets={worst.id: 40}))
+    game = _next_user_game(eng, team)
+    lines = game.pitching[team.id]
+    assert lines[0].player_id == worst.id
+    assert lines[0].pitches < 40 + 9          # pulled near his target
+    assert len(lines) > 1
+
+
+def test_next_starter_override_and_ace_guideline():
+    eng = Engine.new(seed=6)
+    team = eng.world.user_team
+    arms = sorted((p for p in team.roster if p.is_pitcher), key=lambda p: -p.pitching_rating())
+    eng.set_next_starter(arms[-1].id)
+    game = _next_user_game(eng, team)
+    assert game.pitching[team.id][0].player_id == arms[-1].id
+    team.staff_plan.ace_in_league = False
+    game = _next_user_game(eng, team)
+    assert game.pitching[team.id][0].player_id != team.staff_plan.rotation[0]
+
+
+def test_bullpen_warmup_adds_fatigue():
+    from hsb.game import play_game
+    from hsb.staff import WARMUP_FATIGUE, PitchingPlan
+    eng = Engine.new(seed=8)
+    a, b = eng.world.teams[0], eng.world.teams[1]
+    arms = sorted((p for p in a.roster if p.is_pitcher), key=lambda p: -p.pitching_rating())
+    a.staff_plan = PitchingPlan(rotation=[arms[0].id], bullpen=[p.id for p in arms[1:]],
+                                pitch_targets={arms[0].id: 105}, hook_runs=99)
+    for p in a.roster:
+        p.fatigue = 0.0
+    game = play_game(a, b, random.Random(3), day=0)
+    pitched = {l.player_id for l in game.pitching[a.id]}
+    idle = [p for p in a.roster if p.id in a.staff_plan.bullpen and p.id not in pitched]
+    warmed = [p for p in idle if p.fatigue == WARMUP_FATIGUE]
+    assert warmed and len(warmed) <= 3
+
+
+def test_overuse_wears_arm_and_can_cut_velocity_cap():
+    from hsb.game import play_game
+    eng = Engine.new(seed=9)
+    a, b = eng.world.teams[0], eng.world.teams[1]
+    rng = random.Random(1)
+    ace = max((p for p in a.roster if p.is_pitcher), key=lambda p: p.pitching_rating())
+    cap0 = ace.velocity_cap()
+    for day in range(0, 600, 6):          # start him every time the rules allow
+        ace.fatigue, ace.injury_weeks = 90.0, 0
+        a.staff_plan = None
+        play_game(a, b, rng, day=day)
+    assert ace.arm_health < 100
+    assert ace.velo_cap_loss > 0 and ace.velocity_cap() < cap0
+
+
+def test_auto_advance_stops_before_events():
+    from hsb.calendar import CALENDAR
+    eng = Engine.new(seed=2)
+    eng.run_weeks(23)                     # past the last summer tournament
+    reports = eng.auto_advance()
+    assert reports
+    assert all(CALENDAR[r.week].event is None for r in reports)
+    assert CALENDAR[eng.world.week].event is not None or reports[-1].events

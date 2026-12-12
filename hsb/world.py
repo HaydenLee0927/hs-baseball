@@ -18,8 +18,9 @@ from .policies import AdaptiveCoach, TrainingPolicy
 from .team import Team
 from .training import end_of_week, grow_body, train_week
 
-# Four invented regions. A real map with regions and middle schools comes
-# with the scouting design.
+# Four invented regions of seven schools: a round robin of 7 gives each school
+# 6 games per half, 12 a year, as in the real weekend league. A real map with
+# regions and middle schools comes with the scouting design.
 REGIONS = ("경인권", "충청·강원권", "영남권", "호남·제주권")
 
 SCHOOL_NAMES = ["한빛", "청람", "동해", "서림", "남강", "북악", "새벽", "은하", "가람", "솔뫼",
@@ -125,7 +126,7 @@ def make_team(rng: random.Random, team_id: str, name: str, region: str,
     return team
 
 
-def create_world(seed: int = 1, start_year: int = 2027, schools_per_region: int = 8,
+def create_world(seed: int = 1, start_year: int = 2027, schools_per_region: int = 7,
                  user_region: str = REGIONS[0], user_reputation: float = 0.25,
                  user_school_name: str = "우리고") -> World:
     """Build a fresh save: regions of schools, one of them the user's."""

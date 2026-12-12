@@ -72,6 +72,8 @@ class Player:
     suspended_weeks: int = 0    # weeks barred from games (transfer ban, discipline)
     rest_until_day: int = 0     # first day this player may pitch again (rest rule)
     resting: bool = False       # on a rest week: pitches only if nobody else can
+    arm_health: float = 100.0   # 0-100; worn down by pitching while tired
+    velo_cap_loss: float = 0.0  # km/h lost for good to major arm injuries
     # identity and story hooks
     family_id: str = ""         # shared by siblings and father/son (alumni return)
     legend_id: str | None = None
@@ -83,7 +85,7 @@ class Player:
     def velocity_cap(self) -> float:
         """Top velocity the current body can reach. Moves as he grows."""
         base = 120 + (self.height_cm - 165) * 0.55 + (self.weight_kg - 55) * 0.40
-        return min(158.0, base + 20 * self.con.potential)
+        return min(158.0, base + 20 * self.con.potential) - self.velo_cap_loss
 
     def stuff_cap(self) -> float:
         return 35 + 45 * self.con.potential + 15 * self.con.frame

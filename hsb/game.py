@@ -14,6 +14,7 @@ from .atbat import CENTRE, HITS, PAContext, plate_appearance
 
 # Error chance change per point of team defense.
 ERROR_COEF = 0.0035
+from . import staff
 from .player import Player
 from .team import Team
 
@@ -96,9 +97,10 @@ class GameResult:
 class _Side:
     """Per-team state during a game."""
 
-    def __init__(self, team: Team, day: int, approach: str):
+    def __init__(self, team: Team, day: int, approach: str, league: bool):
         self.team = team
         self.day = day
+        self.plan = team.staff_plan or staff.auto_plan(team)
         self.approach = approach            # how this side pitches when on defense
         self.lineup = team.lineup()
         self.defense = team.defense(self.lineup)
@@ -109,8 +111,7 @@ class _Side:
         self.bat: dict[str, BatLine] = {}
         self.lines: list[PitcherLine] = []
         self.pitchers: dict[str, Player] = {}
-        starters = team.pitchers_for(day) or team.emergency_pitchers(day) or team.roster
-        self._bring_in(starters[0])
+        self._bring_in(staff.choose_starter(team, self.plan, day, league))
 
     def _bring_in(self, p: Player) -> None:
         self.lines.append(PitcherLine(p.id, p.name))
@@ -132,17 +133,21 @@ class _Side:
     def bat_line(self, p: Player) -> BatLine:
         return self.bat.setdefault(p.id, BatLine(p.id, p.name))
 
-    def maybe_change_pitcher(self) -> None:
-        """Pull the pitcher at the pitch limit or when he is gassed."""
+    def maybe_change_pitcher(self, inning: int, lead: int) -> None:
+        """Head coach follows the plan: pull at the pitch target, after too many
+        runs, or when gassed. The pitch limit is a rule, never a choice."""
         line = self.line
         at_limit = line.pitches >= rules.PITCH_LIMIT_PER_DAY
-        if not at_limit and tired_factor(self.pitcher, line.pitches) >= 0.75:
+        tired = tired_factor(self.pitcher, line.pitches)
+        if not at_limit and not staff.should_pull(self.plan, self.pitcher, line.pitches,
+                                                   line.runs, tired):
             return
-        options = [p for p in self.team.pitchers_for(self.day) if p.id not in self.pitchers]
-        if not options and at_limit:
+        nxt = staff.choose_reliever(self.team, self.plan, self.day, set(self.pitchers), inning, lead)
+        if nxt is None and at_limit:
             options = [p for p in self.team.emergency_pitchers(self.day) if p.id not in self.pitchers]
-        if options:
-            self._bring_in(options[0])
+            nxt = options[0] if options else None
+        if nxt is not None:
+            self._bring_in(nxt)
 
 
 def tired_factor(p: Player, pitches: int) -> float:
@@ -241,7 +246,7 @@ def _half_inning(bat: _Side, field_: _Side, inning: int, rng: random.Random,
         bases[0] = bat.lineup[(bat.order - 1) % n]
     runs_this_inning = 0
     while outs < 3:
-        field_.maybe_change_pitcher()
+        field_.maybe_change_pitcher(inning, field_.runs - bat.runs)
         pitcher, pline = field_.pitcher, field_.line
         runner = bases[0]
         if runner and not bases[1] and outs < 2 and rng.random() < steal_attempt_chance(runner):
@@ -319,8 +324,8 @@ def play_game(home: Team, away: Team, rng: random.Random, day: int = 0,
     allow_tie: league games may end tied after `tie_after` innings.
     Knockout games keep going (with the tie-break) until someone wins.
     """
-    h = _Side(home, day, home_approach)
-    a = _Side(away, day, away_approach)
+    h = _Side(home, day, home_approach, league=allow_tie)
+    a = _Side(away, day, away_approach, league=allow_tie)
     called = False
     inning = 0
     while True:
@@ -360,14 +365,29 @@ def play_game(home: Team, away: Team, rng: random.Random, day: int = 0,
 
 
 def _aftermath(side: _Side, day: int, rng: random.Random, result: GameResult) -> None:
-    """Rest rule, fatigue and overuse injuries for everyone who pitched."""
+    """The three fatigue layers, for everyone who pitched or warmed up.
+
+    1. game: the pitch count sets the mandatory rest days.
+    2. cumulative: p.fatigue grows with pitches, more on short rest, and a
+       little for bullpen arms who only warmed up.
+    3. arm: pitching while already tired wears down arm_health. A worn arm
+       gets hurt more, and a big injury lowers the velocity cap for good.
+    """
     for line in side.lines:
         p = side.pitchers[line.player_id]
+        short_rest = day < p.rest_until_day + 2          # pitched within the last few days
+        tired_before = p.fatigue
         p.rest_until_day = day + 1 + rules.required_rest_days(line.pitches)
-        p.fatigue = min(100.0, p.fatigue + line.pitches * 0.35)
-        over = max(0, line.pitches - 85) + max(0.0, p.fatigue - 70)
-        if over and rng.random() < over * 0.0015 * (1.4 - p.con.durability):
-            p.injury_weeks = rng.randint(2, 8)
+        p.fatigue = min(100.0, p.fatigue + line.pitches * (0.45 if short_rest else 0.35))
+        p.arm_health = max(0.0, p.arm_health - line.pitches * max(0.0, tired_before - 50) / 300)
+        risk = (max(0, line.pitches - 85) + max(0.0, p.fatigue - 70)
+                + (100 - p.arm_health) * 0.3) * 0.0015 * (1.4 - p.con.durability)
+        if rng.random() < risk:
+            p.injury_weeks = rng.randint(2, 10)
+            if p.injury_weeks >= 7:                     # major arm injury
+                p.velo_cap_loss += rng.uniform(2, 5)
             result.injuries.append(p.id)
+    for p in staff.warmup_arms(side.team, side.plan, day, set(side.pitchers)):
+        p.fatigue = min(100.0, p.fatigue + staff.WARMUP_FATIGUE)
     for p in side.lineup:
         p.fatigue = min(100.0, p.fatigue + 3)

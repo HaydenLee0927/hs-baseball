@@ -4,10 +4,11 @@ The Korean school year starts in March, so week 0 is the first week of March
 and graduation falls in February. Tournament names are invented for this
 world (real tournament names belong to the newspapers that run them).
 
-The structure follows real Korean high-school baseball loosely:
-weekend league (first half) -> national tournament -> weekend league
-(second half) -> national tournament -> open national tournament ->
-draft and transfer season in the fall -> winter training -> graduation.
+The rhythm follows the 2026 Korean high-school season (unofficial sources,
+see the design report "연간 대회 일정"): weekend league first half from early
+March, five national knockout tournaments between March and August woven
+around the two league halves (the last one open to every school), the draft
+in late September, transfers in September-October, winter training, graduation.
 """
 from __future__ import annotations
 
@@ -31,10 +32,16 @@ class WeekSpec:
         return MONTHS[min(11, self.week * 12 // WEEKS_PER_YEAR)]
 
 
-# Named tournaments. qualify: "league1"/"league2" top N per region, or "all".
+# Named tournaments (invented names). qualify:
+#   "reputation"  the best `size` schools by reputation (spring invitational)
+#   "league1"/"league2"  top `per_region` of that weekend-league half
+#   "mixed"       quarterfinalists of `from` plus top `per_region` of league2
+#   "all"         every school
 TOURNAMENTS = {
+    "saebom": {"name": "새봄배 전국고교야구대회", "qualify": "reputation", "size": 16},
     "cheongun": {"name": "청운기 전국고교야구대회", "qualify": "league1", "per_region": 4},
     "baekrok": {"name": "백록기 전국고교야구대회", "qualify": "league2", "per_region": 4},
+    "nuri": {"name": "누리배 전국고교야구대회", "qualify": "mixed", "from": "saebom", "per_region": 2},
     "mugung": {"name": "무궁기 전국고교야구대회", "qualify": "all", "per_region": 0},
 }
 
@@ -45,26 +52,34 @@ def _build() -> list[WeekSpec]:
     def add(phase: str, label: str, event: str | None = None, days: float = 1.0) -> None:
         weeks.append(WeekSpec(len(weeks), phase, label, event, days))
 
-    for i in range(7):                                   # Mar - mid Apr
-        add("league", f"전반기 주말리그 {i + 1}라운드", "league1", 0.8)
+    def league(half: int, rounds: range) -> None:
+        name = "전반기" if half == 1 else "후반기"
+        for r in rounds:
+            add("league", f"{name} 주말리그 {r}라운드", f"league{half}", 0.8)
+
+    def tournament(key: str) -> None:
+        add("tournament", TOURNAMENTS[key]["name"], key, 0.4)
+
+    add("training", "시즌 준비")                 # week 0: first week of March
+    league(1, range(1, 4))                       # from March 7
+    tournament("saebom")                         # late March
+    league(1, range(4, 8))                       # April
     add("training", "훈련 주간")
-    add("tournament", TOURNAMENTS["cheongun"]["name"], "cheongun", 0.4)   # early May
+    tournament("cheongun")                       # early-mid May
+    league(2, range(1, 8))                       # mid May - June
+    tournament("baekrok")                        # late June - mid July
     add("training", "훈련 주간")
-    for i in range(7):                                   # May - June
-        add("league", f"후반기 주말리그 {i + 1}라운드", "league2", 0.8)
-    add("training", "기말고사 주간", None, 0.6)
-    add("tournament", TOURNAMENTS["baekrok"]["name"], "baekrok", 0.4)      # July
-    for _ in range(2):
-        add("training", "여름 합숙 훈련", None, 1.1)
-    add("tournament", TOURNAMENTS["mugung"]["name"], "mugung", 0.4)        # August
-    while len(weeks) < 26:
-        add("training", "여름 훈련")
-    add("draft", "신인 드래프트", "draft")                                   # September
-    for _ in range(8):
-        add("stove", "스토브리그 (전학·영입 면담)", "transfer_window")        # Sep - Oct
+    tournament("nuri")                           # late July
+    add("training", "여름 합숙 훈련", None, 1.1)
+    tournament("mugung")                         # August, every school
+    while len(weeks) < 29:
+        add("training", "여름·가을 훈련")
+    add("draft", "신인 드래프트", "draft")          # late September
+    while len(weeks) < 37:
+        add("stove", "스토브리그 (전학·영입 면담)", "transfer_window")   # Sep - Oct
     add("recruit", "신입생 입학 확정", "recruit_commit")
     while len(weeks) < 49:
-        add("offseason", "동계 훈련", None, 1.1)                            # Nov - Feb
+        add("offseason", "동계 훈련", None, 1.1)                         # Nov - Feb
     add("graduation", "졸업식", "graduation")
     while len(weeks) < WEEKS_PER_YEAR:
         add("offseason", "새 학년 준비")
@@ -73,3 +88,8 @@ def _build() -> list[WeekSpec]:
 
 
 CALENDAR: list[WeekSpec] = _build()
+
+
+def is_quiet(spec: WeekSpec) -> bool:
+    """A week with nothing for the manager to decide beyond the standing plan."""
+    return spec.event is None

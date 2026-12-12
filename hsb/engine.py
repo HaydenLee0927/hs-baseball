@@ -23,7 +23,7 @@ import pickle
 import random
 from dataclasses import dataclass, field
 
-from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec
+from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec, is_quiet
 from .competitions import KnockoutResult, Standings, round_robin_rounds, run_knockout
 from .draft import run_draft
 from .game import GameResult, play_game
@@ -31,10 +31,15 @@ from .hooks import Event, Hooks
 from .player import Player
 from .stats import add_game
 from .team import Team
-from .training import Assignment, end_of_week, grow_body, train_week
+from .staff import PitchingPlan, auto_plan
+from .training import Assignment, end_of_week, game_experience, grow_body, train_week
 from .world import GraduateRecord, World, create_world
 
 LEAGUE_DAY = 5   # weekend league games are on Saturday (weekday 5)
+
+# National tournaments play a round every other day, so the rest rule lets an
+# ace start about every other round: spend him early or save him for the final.
+TOURNAMENT_DAYS_BETWEEN_ROUNDS = 2
 
 # One weekly budget of coach time shared by training and scouting.
 COACH_HOURS_PER_WEEK = 10.0
@@ -89,6 +94,18 @@ class Engine:
         """Hand the user's team back to the AI coach."""
         self.user_plan.clear()
         self.user_default = None
+
+    def set_pitching_plan(self, plan: PitchingPlan | None) -> None:
+        """Roles, starter and bullpen order, pitch targets and guidelines for the
+        user's staff. None hands the staff back to the head coach's auto plan."""
+        self.world.user_team.staff_plan = plan
+
+    def set_next_starter(self, player_id: str) -> None:
+        """Start this pitcher in the user's next game (if the rest rule allows)."""
+        team = self.world.user_team
+        if team.staff_plan is None:
+            team.staff_plan = auto_plan(team)
+        team.staff_plan.next_starter = player_id
 
     def set_approach(self, approach: str) -> None:
         """How the user's pitchers attack hitters ("normal", "attack", "careful")."""
@@ -181,6 +198,22 @@ class Engine:
             self._roll_over(report)
         return report
 
+    def auto_advance(self, max_weeks: int = WEEKS_PER_YEAR) -> list[WeekReport]:
+        """Skip quiet weeks on the standing plan (자동 진행).
+
+        Plays weeks while the current week has no calendar event, and stops
+        before the next week that has one, or after a week that brought news
+        for the user's school (an injury, say), so the manager can react.
+        """
+        reports: list[WeekReport] = []
+        uid = self.world.user_team_id
+        while len(reports) < max_weeks and is_quiet(self.spec):
+            r = self.advance_week()
+            reports.append(r)
+            if any(e.team_id == uid for e in r.events):
+                break
+        return reports
+
     def run_weeks(self, n: int) -> list[WeekReport]:
         return [self.advance_week() for _ in range(n)]
 
@@ -201,6 +234,14 @@ class Engine:
 
         g = play_game(home, away, self.rng, day=day, allow_tie=allow_tie,
                       home_approach=approach(home, away), away_approach=approach(away, home))
+        players = {p.id: p for t in (home, away) for p in t.roster}
+        for lines in g.pitching.values():
+            for line in lines:
+                game_experience(players[line.player_id], self.rng, outs=line.outs)
+        for lines in g.batting.values():
+            for bl in lines:
+                if bl.player_id in players:
+                    game_experience(players[bl.player_id], self.rng, pa=bl.pa)
         self.results.append(g)
         add_game(self.world.season_stats, g)
         return g
@@ -225,18 +266,35 @@ class Engine:
         w = self.world
         if t["qualify"] == "all":
             return sorted(w.teams, key=Team.strength, reverse=True)
-        table = w.standings[t["qualify"]]
-        by_rank: list[list[tuple[float, Team]]] = [[] for _ in range(t["per_region"])]
+        if t["qualify"] == "reputation":
+            return sorted(w.teams, key=lambda x: -x.reputation)[: t["size"]]
+        if t["qualify"] == "mixed":
+            # Quarterfinalists of an earlier tournament get in first, then the
+            # best league finishers who are not in yet.
+            prior = next((h for h in w.history if h["year"] == w.year and h["tournament"] == t["from"]), None)
+            rounds = prior["rounds"] if prior else {}
+            n_rounds = max(rounds.values(), default=0)
+            qf = [w.team(tid) for tid, r in sorted(rounds.items(), key=lambda kv: -kv[1])
+                  if r >= n_rounds - 2]
+            rest = [x for x in self._league_qualifiers("league2", t["per_region"]) if x not in qf]
+            return qf + rest
+        return self._league_qualifiers(t["qualify"], t["per_region"])
+
+    def _league_qualifiers(self, league: str, per_region: int) -> list[Team]:
+        w = self.world
+        table = w.standings[league]
+        by_rank: list[list[tuple[float, Team]]] = [[] for _ in range(per_region)]
         for region, standings in table.items():
             ids = standings.order([x.id for x in w.region_teams(region)])
-            for rank, tid in enumerate(ids[: t["per_region"]]):
+            for rank, tid in enumerate(ids[:per_region]):
                 by_rank[rank].append((standings.records[tid].pct, w.team(tid)))
         # Region winners seeded first, then runners-up, and so on.
         return [team for tier in by_rank for _, team in sorted(tier, key=lambda x: -x[0])]
 
     def _tournament(self, key: str, report: WeekReport) -> None:
         field_ = self.qualifiers(key)
-        res = run_knockout(TOURNAMENTS[key]["name"], field_, self.world.day(0), self.play)
+        res = run_knockout(TOURNAMENTS[key]["name"], field_, self.world.day(0), self.play,
+                           days_between_rounds=TOURNAMENT_DAYS_BETWEEN_ROUNDS)
         report.games += res.games
         report.tournament = res
         self.world.history.append({

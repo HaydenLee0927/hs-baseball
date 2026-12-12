@@ -32,8 +32,9 @@ def required_rest_days(pitches: int) -> int:
 # ---------------------------------------------------------------- game length
 REGULATION_INNINGS = 9
 
-# PLACEHOLDER: extra innings start with runners on 1st and 2nd (tie-break,
-# 승부치기). Check which inning it starts in for KBSA high-school play.
+# Tie-break (승부치기) right after the 9th: extra innings start with runners
+# on 1st and 2nd. Reported for 2026 tournaments by unofficial sources;
+# PLACEHOLDER until the KBSA rulebook confirms it.
 TIEBREAK_FROM_INNING = 10
 
 # Safety cap so a simulated game can never loop forever.

@@ -18,8 +18,8 @@ BASE = {"K": 0.19, "BB": 0.095, "HBP": 0.025, "1B": 0.17, "2B": 0.045, "3B": 0.0
 
 # League-average inputs, usage-weighted (measured with `batch calibrate`).
 # Pitcher inputs come from Player.pitching_profile(); hitter inputs are ratings.
-CENTRE = {"miss": 40.9, "command": 39.6, "weak": 32.7,
-          "contact": 53.9, "power": 44.6, "eye": 45.6, "speed": 49.0, "defense": 45.5}
+CENTRE = {"miss": 35.6, "command": 36.5, "weak": 28.9,
+          "contact": 56.4, "power": 46.2, "eye": 47.2, "speed": 50.7, "defense": 46.6}
 
 # Hits taken away per PA for each point of team defense above average.
 DEFENSE_HIT_COEF = 0.0025

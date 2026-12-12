@@ -30,7 +30,9 @@ eng.set_team_plan("contact")                   # default drill for the whole tea
 ace = max(eng.world.user_team.roster, key=lambda p: p.velocity)
 eng.set_assignment(ace.id, Assignment("pitch", "hard", pitch="slider"))
 eng.set_scouting_hours(3)                      # out of 10 coach hours a week
+eng.set_next_starter(ace.id)                   # or set_pitching_plan(PitchingPlan(...))
 report = eng.advance_week()
+quiet = eng.auto_advance()                     # skip weeks with no event (자동 진행)
 print(to_data(report))                         # JSON-ready dict for the UI
 eng.save("saves/slot.bin")                     # ironman: one slot, saved every week
 ```
@@ -48,9 +50,10 @@ Read the files in this order. Each one starts with a docstring explaining it.
 | `hsb/atbat.py` | One plate appearance: pitcher profile vs batter, pitching approach, outcome |
 | `hsb/game.py` | Full game: pitch counts, the 105-pitch limit, mandatory rest days, steals, errors, double plays, called games, tie-break innings, box score, overuse injuries |
 | `hsb/team.py` | Lineup and which pitchers may throw today |
+| `hsb/staff.py` | Pitcher roles, the manager's pitching plan (rotation, bullpen order, pitch targets, guidelines) and how the head coach applies it |
 | `hsb/competitions.py` | Round-robin schedule, standings, seeded knockout bracket |
-| `hsb/calendar.py` | The 52-week school year (March to February) and the invented tournament names |
-| `hsb/world.py` | Save-file state (`World`) and world creation (4 regions x 8 schools) |
+| `hsb/calendar.py` | The 52-week school year (March to February) on the 2026 rhythm: two weekend-league halves, five national tournaments (invented names), draft, stove league |
+| `hsb/world.py` | Save-file state (`World`) and world creation (4 regions x 7 schools, 12 league games each) |
 | `hsb/engine.py` | **Start here if you build a UI.** The weekly loop and the manager's commands |
 | `hsb/hooks.py` | Extension points for systems still being designed (see below) |
 | `hsb/draft.py` | Fall draft for third-years |
@@ -58,6 +61,31 @@ Read the files in this order. Each one starts with a docstring explaining it.
 | `hsb/serialize.py` | Engine objects to dicts/JSON, hiding the constitution unless asked |
 | `hsb/batch.py` | Headless balance tools |
 | `hsb/rules.py` | Competition rules in one place, each marked VERIFIED or PLACEHOLDER |
+
+## Pitching staff and fatigue
+
+The manager owns pitcher usage (`staff.PitchingPlan`): roles (starter, long,
+setup, closer), the starter order, the bullpen order, pitch-count targets, and
+two guidelines for the head coach (pull after N runs allowed, ace in weekend
+league or not). `set_next_starter()` overrides one game. Schools without a plan
+use `staff.auto_plan()`. The engine only enforces the rules: the 105-pitch limit
+and rest days. National tournaments play a round every other day, so an ace can
+start about every other round.
+
+Fatigue has three layers:
+
+1. Game: the pitch count lowers effectiveness during the game and sets rest days.
+2. Cumulative (`fatigue`): training, pitching (more on short rest), and a little
+   for up to three bullpen arms who warm up without entering.
+3. Arm (`arm_health`): pitching while tired wears it down and raises injury risk.
+   A major arm injury lowers the velocity cap for good (`velo_cap_loss`).
+
+Real game time also teaches: outs recorded add a little control and stamina,
+plate appearances add a little contact and eye, so giving the No. 2 starter and
+the bench weekend-league innings pays off.
+
+Not built yet: stopping the sim at key moments (bases loaded, top of the order)
+for the manager's call. The head coach follows the guidelines every time for now.
 
 ## The weekly loop
 
@@ -109,21 +137,21 @@ Current results (300 players each, seed 11):
 
 | Pitchers | best for | avg cost (wOBA x1000) |
 | --- | --- | --- |
-| pitches first | 26% | 15.4 |
-| control first | 23% | 14.9 |
-| balanced | 19% | 11.0 |
-| strength + velocity | 18% | 11.9 |
-| velocity first | 12% | 14.8 |
-| stuff first | 3% | 20.1 |
+| pitches first | 23% | 14.8 |
+| balanced | 23% | 10.3 |
+| control first | 21% | 15.4 |
+| strength + velocity | 20% | 11.3 |
+| velocity first | 10% | 14.2 |
+| stuff first | 3% | 19.6 |
 
 | Hitters | best for | avg cost (runs / 600 PA) |
 | --- | --- | --- |
-| eye first | 42% | 4.6 |
-| power first | 31% | 8.3 |
-| contact first | 17% | 9.3 |
-| balanced | 8% | 9.4 |
-| speed first | 1% | 25.0 |
-| defense first | 0% | 15.2 |
+| eye first | 44% | 3.9 |
+| power first | 29% | 8.3 |
+| contact first | 16% | 8.9 |
+| balanced | 10% | 9.1 |
+| speed first | 1% | 23.8 |
+| defense first | 1% | 14.5 |
 
 The best plan depends on the hidden type: big-framed pitchers lean to
 strength + velocity, command-talent pitchers to control first, and frame+
@@ -137,9 +165,9 @@ fixed plan, so AI schools train worse than a careful human.
 
 ## League numbers right now
 
-3 worlds, spring and summer: AVG .278, K% 17.4%, BB% 9.8%, HR/game 0.46,
-SB/game 0.9 (70% success), errors/game 1.5 (both teams), runs/game (both teams)
-10.6, called games 26%. These are rough targets that still need checking
+3 worlds, spring and summer: AVG .271, K% 17.6%, BB% 9.7%, HR/game 0.42,
+SB/game 1.0 (72% success), errors/game 1.5 (both teams), runs/game (both teams)
+10.4, called games 29%. These are rough targets that still need checking
 against real Korean high-school stats.
 
 ## Rules status (`hsb/rules.py`)

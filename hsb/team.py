@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from .player import Player
 from .policies import AdaptiveCoach, TrainingPolicy
+from .staff import PitchingPlan
 
 
 # How much each position's glove counts toward team defense.
@@ -21,6 +22,7 @@ class Team:
     roster: list[Player] = field(default_factory=list)
     policy: TrainingPolicy = field(default_factory=AdaptiveCoach)
     is_user: bool = False
+    staff_plan: "PitchingPlan | None" = None   # None: head coach uses staff.auto_plan
 
     def healthy(self) -> list[Player]:
         return [p for p in self.roster if p.available]
