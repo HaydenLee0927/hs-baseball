@@ -23,7 +23,7 @@ import pickle
 import random
 from dataclasses import dataclass, field
 
-from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec
+from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec, is_quiet
 from .competitions import KnockoutResult, Standings, round_robin_rounds, run_knockout
 from .draft import run_draft
 from .game import GameResult, play_game
@@ -31,13 +31,21 @@ from .hooks import Event, Hooks
 from .player import Player
 from .stats import add_game
 from .team import Team
-from .training import Assignment, end_of_week, grow_body, train_week
+from .policies import AutoCoach
+from .staff import PitchingPlan, auto_plan
+from .training import Assignment, end_of_week, game_experience, grow_body, train_week
 from .world import GraduateRecord, World, create_world
 
 LEAGUE_DAY = 5   # weekend league games are on Saturday (weekday 5)
 
+# National tournaments play a round every other day, so the rest rule lets an
+# ace start about every other round: spend him early or save him for the final.
+TOURNAMENT_DAYS_BETWEEN_ROUNDS = 2
+
 # One weekly budget of coach time shared by training and scouting.
 COACH_HOURS_PER_WEEK = 10.0
+# Coach hours of watching one of your own players per hidden trait revealed.
+OBSERVE_HOURS_PER_TRAIT = 6.0
 # Share of training efficiency lost when every hour goes to scouting.
 SCOUTING_TRAINING_COST = 0.6
 
@@ -63,9 +71,11 @@ class Engine:
         self.hooks = hooks or Hooks()
         self.rng = random.Random(world.seed if seed is None else seed)
         self.user_plan: dict[str, Assignment] = {}     # player id -> assignment
-        self.user_default: Assignment | None = None    # None = AI coach plans the week
+        self.user_default: Assignment | None = None    # None = auto training plans the week
+        self.auto_players: set[str] = set()            # always auto, even with a team plan
         self.user_approach = "normal"
         self.scouting_hours = 0.0                      # of COACH_HOURS_PER_WEEK
+        self.observation_hours: dict[str, float] = {}  # own player id -> hours a week watching him
         self.results: list[GameResult] = []            # this school year's games
         if not world.league_rounds:
             self._start_year()
@@ -80,15 +90,42 @@ class Engine:
         if player_id not in {p.id for p in self.world.user_team.roster}:
             raise KeyError(f"{player_id} is not on the user's team")
         self.user_plan[player_id] = a
+        self.auto_players.discard(player_id)
+
+    def set_auto(self, player_id: str, on: bool = True) -> None:
+        """Turn auto training (the head coach's philosophy) on or off for one player.
+        Off: he follows his own assignment, or the team plan, again."""
+        if on:
+            self.user_plan.pop(player_id, None)
+            self.auto_players.add(player_id)
+        else:
+            self.auto_players.discard(player_id)
+
+    def set_coach_philosophy(self, philosophy: str) -> None:
+        """The head coach's training philosophy for auto training:
+        "velocity" (구속파), "control" (제구파), "fundamentals" (기본기파), "strength" (근력파)."""
+        self.world.user_team.policy = AutoCoach(philosophy)
 
     def set_team_plan(self, focus: str, intensity: str = "normal") -> None:
         """Default assignment for every user player without his own plan."""
         self.user_default = Assignment(focus, intensity)
 
     def clear_plans(self) -> None:
-        """Hand the user's team back to the AI coach."""
+        """Hand the whole user team back to auto training."""
         self.user_plan.clear()
         self.user_default = None
+
+    def set_pitching_plan(self, plan: PitchingPlan | None) -> None:
+        """Roles, starter and bullpen order, pitch targets and guidelines for the
+        user's staff. None hands the staff back to the head coach's auto plan."""
+        self.world.user_team.staff_plan = plan
+
+    def set_next_starter(self, player_id: str) -> None:
+        """Start this pitcher in the user's next game (if the rest rule allows)."""
+        team = self.world.user_team
+        if team.staff_plan is None:
+            team.staff_plan = auto_plan(team)
+        team.staff_plan.next_starter = player_id
 
     def set_approach(self, approach: str) -> None:
         """How the user's pitchers attack hitters ("normal", "attack", "careful")."""
@@ -100,19 +137,60 @@ class Engine:
         Hours spent scouting are hours not spent at practice, so the user's
         team trains less efficiently that week.
         """
-        if not 0 <= hours <= COACH_HOURS_PER_WEEK:
-            raise ValueError(f"scouting hours must be 0-{COACH_HOURS_PER_WEEK:g}")
+        self._check_budget(hours + sum(self.observation_hours.values()))
         self.scouting_hours = hours
+
+    def set_observation(self, player_id: str, hours: float) -> None:
+        """Spend coach hours each week watching one of your own players (선수 관찰).
+        Every OBSERVE_HOURS_PER_TRAIT hours reveal one hidden trait. 0 stops."""
+        if player_id not in {p.id for p in self.world.user_team.roster}:
+            raise KeyError(f"{player_id} is not on the user's team")
+        others = sum(h for pid, h in self.observation_hours.items() if pid != player_id)
+        self._check_budget(self.scouting_hours + others + hours)
+        if hours:
+            self.observation_hours[player_id] = hours
+        else:
+            self.observation_hours.pop(player_id, None)
+
+    @staticmethod
+    def _check_budget(total: float) -> None:
+        if not 0 <= total <= COACH_HOURS_PER_WEEK:
+            raise ValueError(f"coach hours must add up to 0-{COACH_HOURS_PER_WEEK:g} a week")
+
+    def coach_hours_away(self) -> float:
+        """Coach hours not spent at practice this week (scouting + observation)."""
+        return self.scouting_hours + sum(self.observation_hours.values())
 
     def training_factor(self, team: Team) -> float:
         """Share of the week's training this team actually gets."""
         f = self.spec.training_days
         if team.is_user:
-            f *= 1 - SCOUTING_TRAINING_COST * self.scouting_hours / COACH_HOURS_PER_WEEK
+            f *= 1 - SCOUTING_TRAINING_COST * self.coach_hours_away() / COACH_HOURS_PER_WEEK
         return f
 
+    def _observe(self, report: WeekReport) -> None:
+        """Placeholder reveal rule until the scouting design lands: one random
+        unknown trait per OBSERVE_HOURS_PER_TRAIT hours of watching."""
+        team = self.world.user_team
+        by_id = {p.id: p for p in team.roster}
+        for pid, hours in list(self.observation_hours.items()):
+            p = by_id.get(pid)
+            if p is None:                       # graduated or transferred
+                self.observation_hours.pop(pid)
+                continue
+            p.observed_hours += hours
+            while p.observed_hours >= OBSERVE_HOURS_PER_TRAIT:
+                hidden = [k for k in vars(p.con) if k not in p.known_traits]
+                if not hidden:
+                    break
+                p.observed_hours -= OBSERVE_HOURS_PER_TRAIT
+                trait = self.rng.choice(sorted(hidden))
+                p.known_traits.add(trait)
+                report.events.append(Event("trait_revealed", f"{p.name} 관찰 결과: {trait} 파악",
+                                           team.id, p.id, {"trait": trait}))
+
     def _assignment(self, team: Team, p: Player) -> Assignment:
-        if team.is_user:
+        if team.is_user and p.id not in self.auto_players:
             if p.id in self.user_plan:
                 return self.user_plan[p.id]
             if self.user_default is not None:
@@ -145,6 +223,7 @@ class Engine:
         # 1. training, scouting and growth
         if self.scouting_hours:
             report.events += self.hooks.scouting.scout_week(self, self.scouting_hours, self.rng)
+        self._observe(report)
         for team in w.teams:
             days = self.training_factor(team)
             for p in team.roster:
@@ -181,6 +260,22 @@ class Engine:
             self._roll_over(report)
         return report
 
+    def auto_advance(self, max_weeks: int = WEEKS_PER_YEAR) -> list[WeekReport]:
+        """Skip quiet weeks on the standing plan (자동 진행).
+
+        Plays weeks while the current week has no calendar event, and stops
+        before the next week that has one, or after a week that brought news
+        for the user's school (an injury, say), so the manager can react.
+        """
+        reports: list[WeekReport] = []
+        uid = self.world.user_team_id
+        while len(reports) < max_weeks and is_quiet(self.spec):
+            r = self.advance_week()
+            reports.append(r)
+            if any(e.team_id == uid for e in r.events):
+                break
+        return reports
+
     def run_weeks(self, n: int) -> list[WeekReport]:
         return [self.advance_week() for _ in range(n)]
 
@@ -201,6 +296,14 @@ class Engine:
 
         g = play_game(home, away, self.rng, day=day, allow_tie=allow_tie,
                       home_approach=approach(home, away), away_approach=approach(away, home))
+        players = {p.id: p for t in (home, away) for p in t.roster}
+        for lines in g.pitching.values():
+            for line in lines:
+                game_experience(players[line.player_id], self.rng, outs=line.outs)
+        for lines in g.batting.values():
+            for bl in lines:
+                if bl.player_id in players:
+                    game_experience(players[bl.player_id], self.rng, pa=bl.pa)
         self.results.append(g)
         add_game(self.world.season_stats, g)
         return g
@@ -225,18 +328,35 @@ class Engine:
         w = self.world
         if t["qualify"] == "all":
             return sorted(w.teams, key=Team.strength, reverse=True)
-        table = w.standings[t["qualify"]]
-        by_rank: list[list[tuple[float, Team]]] = [[] for _ in range(t["per_region"])]
+        if t["qualify"] == "reputation":
+            return sorted(w.teams, key=lambda x: -x.reputation)[: t["size"]]
+        if t["qualify"] == "mixed":
+            # Quarterfinalists of an earlier tournament get in first, then the
+            # best league finishers who are not in yet.
+            prior = next((h for h in w.history if h["year"] == w.year and h["tournament"] == t["from"]), None)
+            rounds = prior["rounds"] if prior else {}
+            n_rounds = max(rounds.values(), default=0)
+            qf = [w.team(tid) for tid, r in sorted(rounds.items(), key=lambda kv: -kv[1])
+                  if r >= n_rounds - 2]
+            rest = [x for x in self._league_qualifiers("league2", t["per_region"]) if x not in qf]
+            return qf + rest
+        return self._league_qualifiers(t["qualify"], t["per_region"])
+
+    def _league_qualifiers(self, league: str, per_region: int) -> list[Team]:
+        w = self.world
+        table = w.standings[league]
+        by_rank: list[list[tuple[float, Team]]] = [[] for _ in range(per_region)]
         for region, standings in table.items():
             ids = standings.order([x.id for x in w.region_teams(region)])
-            for rank, tid in enumerate(ids[: t["per_region"]]):
+            for rank, tid in enumerate(ids[:per_region]):
                 by_rank[rank].append((standings.records[tid].pct, w.team(tid)))
         # Region winners seeded first, then runners-up, and so on.
         return [team for tier in by_rank for _, team in sorted(tier, key=lambda x: -x[0])]
 
     def _tournament(self, key: str, report: WeekReport) -> None:
         field_ = self.qualifiers(key)
-        res = run_knockout(TOURNAMENTS[key]["name"], field_, self.world.day(0), self.play)
+        res = run_knockout(TOURNAMENTS[key]["name"], field_, self.world.day(0), self.play,
+                           days_between_rounds=TOURNAMENT_DAYS_BETWEEN_ROUNDS)
         report.games += res.games
         report.tournament = res
         self.world.history.append({
@@ -282,7 +402,8 @@ class Engine:
                 w.graduates.append(GraduateRecord(
                     player_id=p.id, name=p.name, school_id=team.id, year=w.year,
                     position=p.position, overall=p.overall(), family_id=p.family_id,
-                    constitution=p.con, legend_id=p.legend_id, draft_round=rnd, draft_pick=pick))
+                    constitution=p.con, legend_id=p.legend_id, arm_slot=p.arm_slot,
+                    draft_round=rnd, draft_pick=pick))
                 self.user_plan.pop(p.id, None)
             if team.is_user:
                 report.events.append(Event("graduation", f"3학년 {len(leaving)}명 졸업", team.id))

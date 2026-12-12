@@ -14,12 +14,13 @@ from .calendar import WEEKS_PER_YEAR
 from .competitions import Standings
 from .constitution import Constitution
 from .player import Player, generate_player, new_id
-from .policies import AdaptiveCoach, TrainingPolicy
+from .policies import AdaptiveCoach, AutoCoach, TrainingPolicy
 from .team import Team
 from .training import end_of_week, grow_body, train_week
 
-# Four invented regions. A real map with regions and middle schools comes
-# with the scouting design.
+# Four invented regions of seven schools: a round robin of 7 gives each school
+# 6 games per half, 12 a year, as in the real weekend league. A real map with
+# regions and middle schools comes with the scouting design.
 REGIONS = ("경인권", "충청·강원권", "영남권", "호남·제주권")
 
 SCHOOL_NAMES = ["한빛", "청람", "동해", "서림", "남강", "북악", "새벽", "은하", "가람", "솔뫼",
@@ -44,6 +45,7 @@ class GraduateRecord:
     family_id: str
     constitution: Constitution
     legend_id: str | None = None
+    arm_slot: str = "three_quarter"
     draft_round: int | None = None
     draft_pick: int | None = None
     pro_seasons: list[dict[str, Any]] = field(default_factory=list)
@@ -105,6 +107,7 @@ def develop(p: Player, weeks: int, policy: TrainingPolicy, rng: random.Random) -
         end_of_week(p)
     p.fatigue = 0.0
     p.injury_weeks = 0
+    p.resting = False
 
 
 def make_team(rng: random.Random, team_id: str, name: str, region: str,
@@ -124,7 +127,7 @@ def make_team(rng: random.Random, team_id: str, name: str, region: str,
     return team
 
 
-def create_world(seed: int = 1, start_year: int = 2027, schools_per_region: int = 8,
+def create_world(seed: int = 1, start_year: int = 2027, schools_per_region: int = 7,
                  user_region: str = REGIONS[0], user_reputation: float = 0.25,
                  user_school_name: str = "우리고") -> World:
     """Build a fresh save: regions of schools, one of them the user's."""
@@ -141,6 +144,7 @@ def create_world(seed: int = 1, start_year: int = 2027, schools_per_region: int 
             t = make_team(rng, tid, name, region, rep)
             t.is_user = is_user
             if is_user:
+                t.policy = AutoCoach()          # auto training; the manager overrides per player
                 user_id = tid
             teams.append(t)
     return World(seed=seed, start_year=start_year, year=start_year, week=0,

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from .player import Player
 from .policies import AdaptiveCoach, TrainingPolicy
+from .staff import PitchingPlan
 
 
 # How much each position's glove counts toward team defense.
@@ -21,6 +22,7 @@ class Team:
     roster: list[Player] = field(default_factory=list)
     policy: TrainingPolicy = field(default_factory=AdaptiveCoach)
     is_user: bool = False
+    staff_plan: "PitchingPlan | None" = None   # None: head coach uses staff.auto_plan
 
     def healthy(self) -> list[Player]:
         return [p for p in self.roster if p.available]
@@ -45,9 +47,12 @@ class Team:
         return sum(p.fielding * x for p, x in zip(lineup, w)) / max(1e-9, sum(w))
 
     def pitchers_for(self, day: int) -> list[Player]:
-        """Pitchers allowed to throw on `day` (healthy and past mandatory rest), best first."""
+        """Pitchers allowed to throw on `day` (healthy and past mandatory rest), best first.
+
+        Pitchers on a rest week go last, so resting really lowers their fatigue.
+        """
         ok = [p for p in self.healthy() if p.is_pitcher and p.rest_until_day <= day]
-        return sorted(ok, key=lambda p: (p.fatigue < 70, p.pitching_rating()), reverse=True)
+        return sorted(ok, key=lambda p: (not p.resting, p.fatigue < 70, p.pitching_rating()), reverse=True)
 
     def emergency_pitchers(self, day: int) -> list[Player]:
         """Position players who could pitch if every real pitcher is used up."""

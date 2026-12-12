@@ -9,6 +9,7 @@ import pytest
 
 from hsb import Assignment, Engine
 from hsb import rules
+from hsb.calendar import TOURNAMENTS
 from hsb.competitions import round_robin_rounds, run_knockout, simple_play
 from hsb.constitution import roll_constitution
 from hsb.player import SUPINATION_PITCHES, generate_player
@@ -23,12 +24,13 @@ def year_engine() -> tuple[Engine, list]:
 
 
 def test_rest_days_table():
-    assert rules.required_rest_days(30) == 0
-    assert rules.required_rest_days(31) == 1
-    assert rules.required_rest_days(46) == 2
-    assert rules.required_rest_days(61) == 3
-    assert rules.required_rest_days(75) == 3
-    assert rules.required_rest_days(76) == 4
+    assert rules.required_rest_days(45) == 0
+    assert rules.required_rest_days(46) == 1
+    assert rules.required_rest_days(60) == 1
+    assert rules.required_rest_days(61) == 2
+    assert rules.required_rest_days(76) == 3
+    assert rules.required_rest_days(90) == 3
+    assert rules.required_rest_days(91) == 4
     assert rules.required_rest_days(105) == 4
 
 
@@ -68,7 +70,7 @@ def test_year_rollover(year_engine):
     w = eng.world
     assert w.week == 0 and w.year == w.start_year + 1
     assert len(reports) == 52
-    assert {h["tournament"] for h in w.history} == {"cheongun", "baekrok", "mugung"}
+    assert {h["tournament"] for h in w.history} == set(TOURNAMENTS)
     grades = Counter(p.grade for p in w.user_team.roster)
     assert set(grades) == {1, 2, 3}
     assert w.graduates and all(g.year == w.start_year for g in w.graduates)
@@ -121,6 +123,7 @@ def test_scouting_hours_cost_training():
 
 def test_serialize_hides_constitution():
     eng = Engine.new(seed=1)
+    eng.advance_week()                   # week 0 is preseason training
     report = eng.advance_week()
     data = to_data(report)
     assert data["games"]
@@ -128,6 +131,32 @@ def test_serialize_hides_constitution():
     assert "con" not in to_data(p)
     assert "con" in to_data(p, reveal_hidden=True)
     assert to_json(report)
+
+
+def _next_user_game(eng, team):
+    """Advance until the user's school plays (league rounds have byes)."""
+    while True:
+        games = eng.advance_week().user_games(team.id)
+        if games:
+            return games[0]
+
+
+def test_rest_week_keeps_tired_ace_off_the_mound():
+    eng = Engine.new(seed=42)
+    team = eng.world.user_team
+    ace = team.pitchers_for(0)[0]
+    eng.advance_week()                   # preseason week
+    ace.fatigue = 75.0
+    eng.set_assignment(ace.id, Assignment("rest"))
+    for _ in range(2):
+        before = ace.fatigue
+        game = _next_user_game(eng, team)
+        assert ace.id not in {line.player_id for line in game.pitching[team.id]}
+        assert ace.fatigue <= max(0.0, before - 25)
+    eng.set_assignment(ace.id, Assignment("control"))
+    ace.fatigue = 0.0
+    game = _next_user_game(eng, team)
+    assert game.pitching[team.id][0].player_id == ace.id
 
 
 def test_knockout_has_champion():
@@ -156,3 +185,130 @@ def test_fielding_and_speed_count_in_hitter_score():
     fast.speed += 25
     assert hitter_score(glove, staff, seed=1, n_pa=300) > base
     assert hitter_score(fast, staff, seed=1, n_pa=300) > base
+
+
+def test_user_pitching_plan_is_followed():
+    from hsb.staff import PitchingPlan
+    eng = Engine.new(seed=5)
+    team = eng.world.user_team
+    arms = [p for p in team.roster if p.is_pitcher]
+    worst = min(arms, key=lambda p: p.pitching_rating())
+    others = [p.id for p in arms if p is not worst]
+    eng.set_pitching_plan(PitchingPlan(roles={worst.id: "starter"}, rotation=[worst.id],
+                                       bullpen=others, pitch_targets={worst.id: 40}))
+    game = _next_user_game(eng, team)
+    lines = game.pitching[team.id]
+    assert lines[0].player_id == worst.id
+    assert lines[0].pitches < 40 + 9          # pulled near his target
+    assert len(lines) > 1
+
+
+def test_next_starter_override_and_ace_guideline():
+    eng = Engine.new(seed=6)
+    team = eng.world.user_team
+    arms = sorted((p for p in team.roster if p.is_pitcher), key=lambda p: -p.pitching_rating())
+    eng.set_next_starter(arms[-1].id)
+    game = _next_user_game(eng, team)
+    assert game.pitching[team.id][0].player_id == arms[-1].id
+    team.staff_plan.ace_in_league = False
+    game = _next_user_game(eng, team)
+    assert game.pitching[team.id][0].player_id != team.staff_plan.rotation[0]
+
+
+def test_bullpen_warmup_adds_fatigue():
+    from hsb.game import play_game
+    from hsb.staff import WARMUP_FATIGUE, PitchingPlan
+    eng = Engine.new(seed=8)
+    a, b = eng.world.teams[0], eng.world.teams[1]
+    arms = sorted((p for p in a.roster if p.is_pitcher), key=lambda p: -p.pitching_rating())
+    a.staff_plan = PitchingPlan(rotation=[arms[0].id], bullpen=[p.id for p in arms[1:]],
+                                pitch_targets={arms[0].id: 105}, hook_runs=99)
+    for p in a.roster:
+        p.fatigue = 0.0
+    game = play_game(a, b, random.Random(3), day=0)
+    pitched = {l.player_id for l in game.pitching[a.id]}
+    idle = [p for p in a.roster if p.id in a.staff_plan.bullpen and p.id not in pitched]
+    warmed = [p for p in idle if p.fatigue == WARMUP_FATIGUE]
+    assert warmed and len(warmed) <= 3
+
+
+def test_overuse_wears_arm_and_can_cut_velocity_cap():
+    from hsb.game import play_game
+    eng = Engine.new(seed=9)
+    a, b = eng.world.teams[0], eng.world.teams[1]
+    rng = random.Random(1)
+    ace = max((p for p in a.roster if p.is_pitcher), key=lambda p: p.pitching_rating())
+    cap0 = ace.velocity_cap()
+    for day in range(0, 600, 6):          # start him every time the rules allow
+        ace.fatigue, ace.injury_weeks = 90.0, 0
+        a.staff_plan = None
+        play_game(a, b, rng, day=day)
+    assert ace.arm_health < 100
+    assert ace.velo_cap_loss > 0 and ace.velocity_cap() < cap0
+
+
+def test_auto_advance_stops_before_events():
+    from hsb.calendar import CALENDAR
+    eng = Engine.new(seed=2)
+    eng.run_weeks(23)                     # past the last summer tournament
+    reports = eng.auto_advance()
+    assert reports
+    assert all(CALENDAR[r.week].event is None for r in reports)
+    assert CALENDAR[eng.world.week].event is not None or reports[-1].events
+
+
+def test_arm_slots_split_and_side_arms_have_bigger_platoon():
+    from hsb.atbat import PAContext, outcome_weights
+    rng = random.Random(4)
+    slots = Counter(generate_player(rng, position="P").arm_slot for _ in range(2000))
+    assert slots["three_quarter"] > slots["over"] > slots["side"] > slots["under"] > 0
+    p = generate_player(random.Random(1), position="P")
+    same, other = generate_player(random.Random(2), position="CF"), generate_player(random.Random(3), position="CF")
+    same.bats, other.bats = p.throws, "L" if p.throws == "R" else "R"
+    def gap(slot):
+        p.arm_slot = slot
+        return outcome_weights(p, same, PAContext())["K"] - outcome_weights(p, other, PAContext())["K"]
+    assert gap("side") > gap("over")
+
+
+def test_auto_coach_only_uses_scouted_traits_and_never_overworks():
+    from hsb.policies import AVERAGE_TRAITS, AutoCoach
+    coach = AutoCoach("velocity")
+    p = generate_player(random.Random(11), position="P")
+    p.con.command_talent = 0.95
+    assert coach.believed(p).con.command_talent == AVERAGE_TRAITS["command_talent"]
+    p.known_traits.add("command_talent")
+    assert coach.believed(p).con.command_talent == 0.95
+    p.fatigue = 90.0
+    assert coach.choose(p, 0).focus == "rest"            # safety: no overuse
+    q = generate_player(random.Random(12), position="P")
+    q.fatigue = 0.0
+    coach.choose(q, 0)
+    q.fatigue = 70.0
+    assert coach.choose(q, 1).focus != "rest"            # notices fatigue a couple of weeks late
+    assert all(coach.choose(q, w).intensity != "hard" for w in range(2, 6))
+
+
+def test_auto_training_toggle_per_player():
+    eng = Engine.new(seed=3)
+    team = eng.world.user_team
+    p = team.roster[0]
+    eng.set_team_plan("rest")
+    assert eng._assignment(team, p).focus == "rest"
+    eng.set_auto(p.id)
+    assert eng._assignment(team, p) == team.policy.choose(p, eng.world.week)
+    eng.set_assignment(p.id, Assignment("speed"))
+    assert eng._assignment(team, p).focus == "speed"
+    eng.set_coach_philosophy("strength")
+    assert team.policy.philosophy == "strength"
+
+
+def test_observation_reveals_traits_and_costs_training():
+    eng = Engine.new(seed=10)
+    p = eng.world.user_team.roster[0]
+    eng.set_observation(p.id, 6)
+    with pytest.raises(ValueError):
+        eng.set_scouting_hours(5)          # 6 + 5 is over the 10-hour budget
+    assert eng.training_factor(eng.world.user_team) < eng.spec.training_days
+    events = [e for r in eng.run_weeks(3) for e in r.events if e.kind == "trait_revealed"]
+    assert len(p.known_traits) == 3 and len(events) == 3

@@ -18,8 +18,8 @@ BASE = {"K": 0.19, "BB": 0.095, "HBP": 0.025, "1B": 0.17, "2B": 0.045, "3B": 0.0
 
 # League-average inputs, usage-weighted (measured with `batch calibrate`).
 # Pitcher inputs come from Player.pitching_profile(); hitter inputs are ratings.
-CENTRE = {"miss": 40.9, "command": 39.6, "weak": 32.7,
-          "contact": 53.9, "power": 44.6, "eye": 45.6, "speed": 49.0, "defense": 45.5}
+CENTRE = {"miss": 35.4, "command": 37.0, "weak": 28.5,
+          "contact": 51.8, "power": 46.4, "eye": 47.8, "speed": 50.7, "defense": 46.0}
 
 # Hits taken away per PA for each point of team defense above average.
 DEFENSE_HIT_COEF = 0.0025
@@ -36,6 +36,10 @@ APPROACHES: dict[str, dict[str, float]] = {
     # Work the corners vs a power lineup: more walks, fewer extra-base hits.
     "careful": {"BB": 1.25, "K": 1.03, "2B": 0.9, "HR": 0.72},
 }
+
+
+# How strongly the platoon split applies for each arm slot.
+PLATOON_BY_SLOT = {"over": 1.0, "three_quarter": 1.0, "side": 2.0, "under": 2.5}
 
 
 @dataclass
@@ -63,6 +67,7 @@ def outcome_weights(pitcher: Player, batter: Player, ctx: PAContext) -> dict[str
     pow_adj = (batter.power - c["power"]) * 0.022 - (weak - c["weak"]) * 0.015
     # Platoon: same-side matchups favor the pitcher a little.
     platoon = 0.01 if pitcher.throws == batter.bats else -0.005
+    platoon *= PLATOON_BY_SLOT[pitcher.arm_slot]
 
     w = {
         "K": max(0.03, BASE["K"] + k_adj + platoon),

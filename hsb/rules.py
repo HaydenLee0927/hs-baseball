@@ -11,13 +11,16 @@ from __future__ import annotations
 # Source: https://nocutnews.co.kr/news/4818007
 PITCH_LIMIT_PER_DAY = 105
 
-# VERIFIED (same source): mandatory rest days by pitches thrown in a day.
+# VERIFIED: mandatory rest days by pitches thrown in a day, current table
+# (OSEN 2026-03-23 https://osen.co.kr/article/G1112765681, SPOTV News 2025-08-23).
+# Up to 45: none, 46-60: 1, 61-75: 2, 76-90: 3, 91-105: 4. The 2017 table
+# (31+ -> 1 day ... 76+ -> 4 days) is out of date.
 # Read as: "threw at least N pitches -> must rest D days".
 REST_DAYS_BY_PITCHES: tuple[tuple[int, int], ...] = (
-    (76, 4),
-    (61, 3),
-    (46, 2),
-    (31, 1),
+    (91, 4),
+    (76, 3),
+    (61, 2),
+    (46, 1),
 )
 
 
@@ -32,8 +35,9 @@ def required_rest_days(pitches: int) -> int:
 # ---------------------------------------------------------------- game length
 REGULATION_INNINGS = 9
 
-# PLACEHOLDER: extra innings start with runners on 1st and 2nd (tie-break,
-# 승부치기). Check which inning it starts in for KBSA high-school play.
+# Tie-break (승부치기) right after the 9th: extra innings start with runners
+# on 1st and 2nd. Reported for 2026 tournaments by unofficial sources;
+# PLACEHOLDER until the KBSA rulebook confirms it.
 TIEBREAK_FROM_INNING = 10
 
 # Safety cap so a simulated game can never loop forever.

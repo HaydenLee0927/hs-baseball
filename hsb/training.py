@@ -121,6 +121,7 @@ def train_week(p: Player, a: Assignment, rng: random.Random,
     days_factor: share of a normal training week available (game weeks are shorter).
     coach_bonus: hook for coaching staff quality later.
     """
+    p.resting = a.focus == "rest"
     if p.injured:
         return None
     drill = DRILLS[a.focus]
@@ -158,6 +159,25 @@ def train_week(p: Player, a: Assignment, rng: random.Random,
     return None
 
 
+# Rating points per out recorded / per plate appearance in real games, before the cap slowdown.
+EXPERIENCE_PER_OUT = 0.04
+EXPERIENCE_PER_PA = 0.08
+
+
+def game_experience(p: Player, rng: random.Random, outs: int = 0, pa: int = 0) -> None:
+    """Real games teach what practice can't. This is why giving the No. 2
+    starter and the bench weekend-league innings pays off, instead of
+    riding the ace in every game."""
+    if outs:
+        base = EXPERIENCE_PER_OUT * outs
+        p.control = clamp(p.control + gain(p.control, p.control_cap(), base, rng))
+        p.stamina = clamp(p.stamina + gain(p.stamina, p.stamina_cap(), base, rng))
+    if pa:
+        base = EXPERIENCE_PER_PA * pa
+        p.contact = clamp(p.contact + gain(p.contact, p.contact_cap(), base, rng))
+        p.eye = clamp(p.eye + gain(p.eye, p.eye_cap(), base, rng))
+
+
 def end_of_week(p: Player) -> None:
     """Weekly recovery and injury countdown."""
     p.fatigue = max(0.0, p.fatigue - 6)
@@ -166,3 +186,5 @@ def end_of_week(p: Player) -> None:
         p.fatigue = max(0.0, p.fatigue - 10)
     if p.suspended_weeks > 0:
         p.suspended_weeks -= 1
+    # The arm recovers slowly, faster on a rest week.
+    p.arm_health = min(100.0, p.arm_health + (3.0 if p.resting else 1.0))

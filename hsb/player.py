@@ -17,6 +17,12 @@ SUPINATION_PITCHES = ("slider", "curve", "cutter")       # 외회전형이 잘 �
 PRONATION_PITCHES = ("sinker", "changeup", "splitter")   # 내회전형이 잘 익힘
 ALL_PITCHES = SUPINATION_PITCHES + PRONATION_PITCHES
 
+# Arm slot (투구폼). Assumed split for high-school pitchers: mostly three-quarter
+# and over-the-top, few sidearm and submarine. Side and under arms are tougher
+# on same-side hitters and easier for opposite-side hitters (see atbat.py).
+ARM_SLOTS = ("over", "three_quarter", "side", "under")
+ARM_SLOT_WEIGHTS = (25, 60, 10, 5)
+
 POSITIONS = ("P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF")
 
 # Ratings that live on the 1-99 scale (velocity is km/h and handled apart).
@@ -71,9 +77,15 @@ class Player:
     injury_weeks: int = 0       # weeks left on the injured list
     suspended_weeks: int = 0    # weeks barred from games (transfer ban, discipline)
     rest_until_day: int = 0     # first day this player may pitch again (rest rule)
+    resting: bool = False       # on a rest week: pitches only if nobody else can
+    arm_health: float = 100.0   # 0-100; worn down by pitching while tired
+    velo_cap_loss: float = 0.0  # km/h lost for good to major arm injuries
     # identity and story hooks
     family_id: str = ""         # shared by siblings and father/son (alumni return)
     legend_id: str | None = None
+    arm_slot: str = "three_quarter"   # one of ARM_SLOTS
+    known_traits: set[str] = field(default_factory=set)  # constitution fields scouting has revealed
+    observed_hours: float = 0.0  # coach hours spent watching him toward the next reveal
     origin: str = "random"      # random / legend / sibling / son / transfer
     school_id: str = ""
     joined_week: int = 0        # absolute week index when he joined this school
@@ -82,7 +94,7 @@ class Player:
     def velocity_cap(self) -> float:
         """Top velocity the current body can reach. Moves as he grows."""
         base = 120 + (self.height_cm - 165) * 0.55 + (self.weight_kg - 55) * 0.40
-        return min(158.0, base + 20 * self.con.potential)
+        return min(158.0, base + 20 * self.con.potential) - self.velo_cap_loss
 
     def stuff_cap(self) -> float:
         return 35 + 45 * self.con.potential + 15 * self.con.frame
@@ -94,17 +106,20 @@ class Player:
         return 35 + 40 * self.con.frame + 20 * self.con.durability
 
     def contact_cap(self) -> float:
-        return 35 + 60 * self.con.potential
+        # Spray hitters (pull_tendency < 0) can raise contact further, pull hitters power.
+        return 35 + 50 * self.con.potential - 25 * self.con.pull_tendency
 
     def power_cap(self) -> float:
-        return 25 + (self.weight_kg - 55) * 1.1 + 40 * self.con.frame * (0.5 + self.con.potential)
+        return (25 + (self.weight_kg - 55) * 1.1 + 40 * self.con.frame * (0.5 + self.con.potential)
+                + 28 * self.con.pull_tendency)
 
     def eye_cap(self) -> float:
-        return 30 + 65 * self.con.eye_talent
+        return 25 + 75 * self.con.eye_talent
 
     def speed_cap(self) -> float:
         # Heavier bodies are slower, so strength work has a cost for runners.
-        return 45 + 45 * self.con.potential - max(0.0, self.weight_kg - 75) * 0.6
+        return (35 + 20 * self.con.potential + 45 * self.con.speed_talent
+                - max(0.0, self.weight_kg - 75) * 0.6)
 
     def fielding_cap(self) -> float:
         return 40 + 55 * self.con.potential
@@ -238,6 +253,7 @@ def generate_player(rng: random.Random, grade: int = 1, position: str | None = N
                bats="L" if rng.random() < 0.3 else "R",
                con=con, height_cm=height, weight_kg=weight)
     p.family_id = new_id(rng, "f")
+    p.arm_slot = rng.choices(ARM_SLOTS, weights=ARM_SLOT_WEIGHTS)[0]
 
     p.velocity = min(p.velocity_cap() - rng.uniform(4, 12), 118 + 18 * pot + rng.gauss(0, 3))
     p.stuff = 18 + 22 * pot + rng.gauss(0, 5)

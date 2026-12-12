@@ -163,10 +163,14 @@ class AlumniReturn:
             eye_talent=(parent.eye_talent + base.eye_talent) / 2,
             durability=base.durability,
             potential=max(0.05, min(1.0, 0.5 * parent.potential + 0.5 * base.potential)),
+            speed_talent=(parent.speed_talent + base.speed_talent) / 2,
+            pull_tendency=max(-1.0, min(1.0, 0.5 * parent.pull_tendency + 0.5 * base.pull_tendency)),
         )
         pos = g.position if rng.random() < 0.5 else rng.choice(POSITIONS)
         p = generate_player(rng, position=pos, con=con, name=random_name(rng, g.name[0]))
         p.family_id, p.origin = g.family_id, kind
+        if rng.random() < 0.5:           # arm action often runs in the family
+            p.arm_slot = g.arm_slot
         return p
 
 
