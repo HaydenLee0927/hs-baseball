@@ -93,6 +93,7 @@ class LegendSeed:
     con: dict[str, float | str] = field(default_factory=dict)   # constitution overrides
     values: str = "playing_time"    # what he cares about when picking a school
     elite: bool = False             # the one 특급 of his class (more buzz, higher ceiling)
+    arm_slot: str | None = None     # pitchers: fixed form (player.ARM_SLOTS); None = rolled
 
 
 class LegendSeedSource:
