@@ -63,6 +63,7 @@ def test_unheard_players_and_seniors_are_off_limits(at_window):
 def test_wish_range_is_wide_never_wrong_and_narrows_with_talks(at_window):
     eng = fresh(at_window)
     tm = eng.hooks.transfers
+    narrower = 0
     for p in eng.world.user_team.roster:
         if p.grade >= 3:
             continue
@@ -72,8 +73,10 @@ def test_wish_range_is_wide_never_wrong_and_narrows_with_talks(at_window):
         width = hi - lo
         tm.interviews[p.id] = 2
         lo2, hi2 = tm.desire_range(eng, p)
-        assert hi2 - lo2 < width
+        assert hi2 - lo2 <= width + 1          # +1: rounding where the range is clipped at 0
+        narrower += hi2 - lo2 < width
         assert lo2 - 0.5 <= 100 * tm.desire(eng, p) <= hi2 + 0.5
+    assert narrower >= 3
 
 
 def test_promise_that_fits_his_values_beats_one_that_does_not(at_window):

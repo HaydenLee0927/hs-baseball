@@ -3,7 +3,7 @@ from hsb.bridge import Session, week_reply
 
 
 def test_year_end_ceremonies():
-    s = Session("", seed=2)          # seed 2: one of ours drafted, a sibling arrives in year two (special events on)
+    s = Session("", seed=5)          # seed 5: one of ours drafted, a sibling arrives in year two (special events on)
     seen, drafted, relatives = [], 0, 0
     for _ in range(52 * 2):
         c = week_reply(s, s.engine.advance_week())["ceremony"]
@@ -14,7 +14,8 @@ def test_year_end_ceremonies():
         if c["kind"] == "draft":
             ours = {p.name for p in w.user_team.roster if p.grade == 3}
             assert {r["name"] for r in c["players"]} == ours
-            assert c["total"] == len(w.draft_results) and c["top"] is not None
+            assert c["total"] == 110 and c["top"] is not None      # the national board
+            assert sum(c["kinds"].values()) == 110
             picks = [r["pick"] for r in c["players"] if r["pick"] is not None]
             drafted += len(picks)
             assert picks == sorted(picks)         # called in draft order, undrafted last

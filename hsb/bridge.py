@@ -50,6 +50,7 @@ import sys
 import zlib
 
 from .calendar import CALENDAR, TOURNAMENTS
+from .draft import KIND_KO
 from .engine import COACH_HOURS_PER_WEEK, Engine
 from . import origins
 from .game import GameResult
@@ -253,12 +254,17 @@ def ceremony(engine: Engine, report) -> dict | None:
                          "overall": round(p.overall(), 1), "look": look(p),
                          "round": rnd, "pick": pick, "season": season_line(engine, p.id, p.is_pitcher)})
         rows.sort(key=lambda r: (r["pick"] is None, r["pick"] or 0, -r["overall"]))
-        first = min(w.draft_results.items(), key=lambda kv: kv[1][1], default=None)
-        top = None
-        if first is not None:
-            p = w.player(first[0])
-            top = {"name": p.name, "school": w.team(p.school_id).name, "position": p.position}
-        return {"kind": "draft", "year": w.year, "total": len(w.draft_results), "top": top, "players": rows}
+        board = w.draft_board
+        top = ({k: board[0][k] for k in ("name", "school", "position")} if board else None)
+        kinds = {}
+        for x in board:
+            label = KIND_KO[x["kind"]]
+            kinds[label] = kinds.get(label, 0) + 1
+        alumni = [{"name": g.name, "college": g.college, "round": g.draft_round, "pick": g.draft_pick}
+                  for g in w.graduates if g.school_id == uid and g.college and g.draft_pick
+                  and any(x.get("player_id") == g.player_id for x in board)]
+        return {"kind": "draft", "year": w.year, "total": len(board), "top": top, "players": rows,
+                "kinds": kinds, "world": sum(1 for x in board if x.get("player_id")), "alumni": alumni}
     if event == "graduation":
         rows = []
         for g in w.graduates:

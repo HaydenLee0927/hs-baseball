@@ -51,7 +51,8 @@ class RecruitSource(Protocol):
 
 def freshman_target(team: "Team") -> int:
     """How many first-years a school gets. Better reputation, bigger class."""
-    return 6 + round(4 * team.reputation)
+    from .team import class_size
+    return class_size(team.reputation)
 
 
 class RandomRecruits:
@@ -67,7 +68,7 @@ class RandomRecruits:
             need = freshman_target(team) + rng.randint(-1, 1) - have
             have_p = sum(p.is_pitcher for p in engine.world.incoming.get(team.id, []))
             for i in range(max(0, need)):
-                pos = "P" if i < 3 - have_p else rng.choice(POSITIONS[1:])
+                pos = "P" if i < round(0.4 * (need + have)) - have_p else rng.choice(POSITIONS[1:])
                 q = max(0.0, min(1.0, team.reputation + rng.gauss(0, 0.1)))
                 out.append((team.id, generate_player(rng, position=pos, quality=q)))
         return out

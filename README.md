@@ -58,7 +58,7 @@ Read the files in this order. Each one starts with a docstring explaining it.
 | `hsb/hooks.py` | Extension points for systems still being designed (see below) |
 | `hsb/events.py` | Special events (특수 이벤트): triggers from team state, omens, the manager's choices and their delayed effects. All wording and numbers are in `hsb/data/events.json` |
 | `hsb/transfers.py` | The fall transfer market (스토브리그): players' wish to move, powerhouses calling, the manager's talks and promises, the 6-month ban |
-| `hsb/draft.py` | Fall draft for third-years |
+| `hsb/draft.py` | The national fall draft: 110 picks (high school, college, early, returnees) and the college route for undrafted graduates |
 | `hsb/stats.py` | Season totals and league rates |
 | `hsb/serialize.py` | Engine objects to dicts/JSON, hiding the constitution unless asked |
 | `hsb/batch.py` | Headless balance tools |
@@ -149,6 +149,24 @@ Replace one by passing your own object in `Hooks(...)`.
 | `events` | `SeasonEvents` (see below) | more events: add them to `data/events.json` |
 | `pro_career` | one rough stat line per pro year | graduate tracking |
 
+## Rosters and the draft, at the real scale
+
+Rosters follow the real spread (2026: 4,137 players on 104 teams, powerhouses
+50-70, regional strong schools 30-40, a fifth under 28): `team.class_size`
+gives a school about 7 players a grade when weak, 12 on average and 21 at the
+top, about 40% of them pitchers.
+
+The draft (`hsb/draft.py`) is the 2027 KBO draft's shape: 110 picks (10 clubs x
+11 rounds); 87 high-schoolers, 22 college players (4 early) and 1 other from
+1,280 applicants. This world follows 28 of the 102 weekend-league schools, so
+the board is filled with seniors from schools off the map, college players and
+returnees, as names and values only. 70% of seniors apply. Undrafted applicants
+of this world play in college at 45% and come back to the draft after two
+(early, 12%) or four years. Pitchers get a pro-value premium so that about 62
+of 110 picks are arms. Seeds 1, 2, 6, years 5-6: 84 high school, 21 college,
+3 early, 2 other, 64 pitchers; about 21 of this world's seniors and 9 of its
+college graduates a year.
+
 ## Transfer market (스토브리그)
 
 `hsb/transfers.py` runs the seven stove-league weeks after the draft. The manager
@@ -176,10 +194,11 @@ The ban: 26 weeks unless the new school has fewer than
 `rules.SMALL_ROSTER_EXCEPTION` players. Moving in the first window week costs
 about 4 weeks of next season, in the last about 10, and players count that.
 Talks share the weekly 10 coach hours with training and scouting
-(`Engine.set_transfer_actions`). Seeds 1-6, no user actions: about 3
-transfers a year nationally and one call for one of the user's players. When
-an unhappy player is called, ignoring it loses him about 3 times in 4; a
-promise that fits his values keeps him almost always.
+(`Engine.set_transfer_actions`). Seeds 1-6, no user actions: about 5
+transfers a year in this world and a call for one of the user's players
+every other year (the starting school is small, so few of its players would
+start at a powerhouse). When an unhappy player is called, ignoring it loses
+him about 5 times in 6; a promise that fits his values keeps him.
 
 ## Special events (특수 이벤트)
 
@@ -274,8 +293,10 @@ against real Korean high-school stats.
 * VERIFIED: 105 pitches per day max, and rest days of 1/2/3/4 for 46/61/76/91+
   pitches ([OSEN, 2026](https://osen.co.kr/article/G1112765681); the 2017
   table with a 31-pitch threshold is out of date).
-* From the design report: 6-month transfer ban, no ban for schools under 30 players
-  (the game draws the line at 25 because its rosters are smaller).
+* 6-month transfer ban, no ban for schools under 30 players (still in force in
+  fall 2026 per 오마이스타 2026-11-17; namu.wiki says the exception ended in 2023).
+* VERIFIED: 2027 KBO draft 110 picks: 87 high school, 22 college (4 early), 1 other
+  (마이데일리 2026-09-21); 1,280 applicants (엑스포츠뉴스 2026-09-22).
 * PLACEHOLDER: tie-break inning, called-game margins, outcome base rates, steal and error rates.
 
 ## Tuning loop

@@ -15,7 +15,7 @@ from .competitions import Standings
 from .constitution import Constitution
 from .player import Player, generate_player, new_id
 from .policies import AdaptiveCoach, AutoCoach, TrainingPolicy
-from .team import Team
+from .team import Team, class_size, grade_positions
 from .training import end_of_week, grow_body, train_week
 
 # Four invented regions of seven schools: a round robin of 7 gives each school
@@ -28,8 +28,6 @@ SCHOOL_NAMES = ["한빛", "청람", "동해", "서림", "남강", "북악", "새
                 "보람", "한울", "나래", "초록", "아라", "새솔", "늘봄", "도담", "라온", "가온",
                 "윤슬", "마루", "한결", "여울", "소담", "다솜"]
 
-# Positions for one grade's worth of players (about 8 per grade).
-GRADE_PLAN = ["P", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"]
 
 
 @dataclass
@@ -48,6 +46,7 @@ class GraduateRecord:
     arm_slot: str = "three_quarter"
     draft_round: int | None = None
     draft_pick: int | None = None
+    college: str | None = None     # drafted out of this college, after it
     pro_seasons: list[dict[str, Any]] = field(default_factory=list)
     sibling_done: bool = False
     son_done: bool = False
@@ -66,6 +65,8 @@ class World:
     incoming: dict[str, list[Player]] = field(default_factory=dict)          # team id -> next spring's class
     graduates: list[GraduateRecord] = field(default_factory=list)
     draft_results: dict[str, tuple[int, int]] = field(default_factory=dict)  # player id -> (round, pick)
+    draft_board: list[dict] = field(default_factory=list)   # this year's 110 picks (draft.run_draft)
+    college: list = field(default_factory=list)              # draft.CollegePlayer: graduates still playing
     season_stats: dict[str, dict[str, float]] = field(default_factory=dict)  # player id -> totals
     history: list[dict[str, Any]] = field(default_factory=list)              # tournament results by year
     origin: str | None = None                  # school's situation (origins.SITUATIONS), None = plain world
@@ -118,9 +119,7 @@ def make_team(rng: random.Random, team_id: str, name: str, region: str,
     team = Team(id=team_id, name=name, region=region, reputation=reputation)
     coach = AdaptiveCoach()
     for grade in (1, 2, 3):
-        n = 7 + round(3 * reputation)
-        plan = GRADE_PLAN[:n] if n <= len(GRADE_PLAN) else GRADE_PLAN + ["P"]
-        for pos in plan:
+        for pos in grade_positions(class_size(reputation)):
             q = max(0.0, min(1.0, reputation + rng.gauss(0, 0.1)))
             p = generate_player(rng, grade=1, position=pos, quality=q)
             develop(p, WEEKS_PER_YEAR * (grade - 1), coach, rng)

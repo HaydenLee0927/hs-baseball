@@ -320,3 +320,27 @@ def test_observation_reveals_traits_and_costs_training():
     assert eng.training_factor(eng.world.user_team) < eng.spec.training_days
     events = [e for r in eng.run_weeks(3) for e in r.events if e.kind == "trait_revealed"]
     assert len(p.known_traits) == 3 and len(events) == 3
+
+
+def test_national_draft_board():
+    """110 picks like the 2027 KBO draft: mostly high-schoolers, some college
+    players and returnees; this world's seniors are a share of them."""
+    from collections import Counter
+    from hsb.draft import PICKS, CollegePlayer, go_to_college, run_draft
+    eng = Engine.new(seed=4)
+    w = eng.world
+    seniors = [p for t in w.teams for p in t.roster if p.grade == 3]
+    back = CollegePlayer("alum", "김대졸", "우리고", "P", "가온대", 200.0, w.year, False)
+    picks, board = run_draft(seniors, random.Random(1), school_of=lambda p: w.team(p.school_id).name,
+                             n_schools=len(w.teams), college=[back], year=w.year)
+    assert len(board) == PICKS == 110
+    kinds = Counter(x["kind"] for x in board)
+    assert 70 <= kinds["hs"] <= 100 and kinds["college"] + kinds["early"] >= 5
+    assert board[0]["player_id"] == "alum" and picks["alum"] == (1, 1)
+    ours = {p.id for p in seniors}
+    assert set(picks) - {"alum"} <= ours
+    assert 10 <= len(picks) <= 45                 # this world is 28 of 102 schools
+    assert sum(x["position"] == "P" for x in board) >= 40
+    gone = go_to_college(seniors, picks, w.year, random.Random(2))
+    assert gone and all(c.draft_year in (w.year + 2, w.year + 4) for c in gone)
+    assert not {c.player_id for c in gone} & set(picks)

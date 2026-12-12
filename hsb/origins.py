@@ -26,7 +26,8 @@ from .constitution import roll_constitution
 from .engine import Engine
 from .player import generate_player
 from .policies import AdaptiveCoach, AutoCoach
-from .world import GRADE_PLAN, SCHOOL_NAMES, World, create_world, develop
+from .team import class_size, grade_positions
+from .world import SCHOOL_NAMES, World, create_world, develop
 
 # Last week of the first-half weekend league: deadline of every first goal.
 FIRST_HALF_END = max(s.week for s in CALENDAR if s.event == "league1")
@@ -213,10 +214,10 @@ def _reshape(team, s: dict, rng: random.Random) -> None:
     """Make the roster match the situation (situations without roster keys keep it)."""
     if "roster_quality" in s:
         q = s["roster_quality"]
-        sizes = s.get("grade_sizes") or {g: 7 + round(3 * q) for g in (1, 2, 3)}
+        sizes = s.get("grade_sizes") or {g: class_size(q) for g in (1, 2, 3)}
         team.roster = []
         for g, n in sizes.items():
-            for pos in GRADE_PLAN[:n]:
+            for pos in grade_positions(n):
                 p = generate_player(rng, grade=1, position=pos, quality=q)
                 develop(p, WEEKS_PER_YEAR * (g - 1), AdaptiveCoach(), rng)
                 p.grade, p.school_id = g, team.id

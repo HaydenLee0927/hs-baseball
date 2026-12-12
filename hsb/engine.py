@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 
 from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec, is_quiet
 from .competitions import KnockoutResult, Standings, round_robin_rounds, run_knockout
-from .draft import run_draft
+from .draft import go_to_college, run_draft
 from .game import GameResult, play_game
 from .hooks import Event, Hooks
 from .player import Player
@@ -432,11 +432,36 @@ class Engine:
 
     # ------------------------------------------------------------ calendar events
     def _draft(self, report: WeekReport) -> None:
-        ev = self.hooks.events
-        seniors = ev.draft_pool(self, [p for t in self.world.teams for p in t.roster if p.grade == 3])
-        picks = run_draft(seniors, self.rng, getattr(ev, "draft_adjust", None))
+        """The national draft (draft.py): 110 picks, this world's seniors among
+        the country's, plus college players, our graduates included."""
+        ev, w = self.hooks.events, self.world
+        everyone = [p for t in w.teams for p in t.roster if p.grade == 3]
+        seniors = ev.draft_pool(self, everyone)
+        school_of = lambda p: w.team(p.school_id).name
+        picks, board = run_draft(seniors, self.rng, getattr(ev, "draft_adjust", None), school_of,
+                                 len(w.teams), w.college, w.year)
         report.events += ev.after_draft(self, picks)
-        self.world.draft_results.update(picks)
+        w.draft_board = board
+        college = {c.player_id: c for c in w.college if c.draft_year == w.year}
+        by_grad = {g.player_id: g for g in w.graduates}
+        for pid, (rnd, pick) in picks.items():
+            c = college.get(pid)
+            if c is None:
+                continue
+            g = by_grad.get(pid)
+            if g is not None:
+                g.draft_round, g.draft_pick, g.college = rnd, pick, c.college
+            if g is not None and g.school_id == w.user_team_id:
+                kind = "얼리 드래프트" if c.early else "대졸"
+                report.events.append(Event("draft_alumni", f"[{kind}] 우리 학교 출신 {c.name}({c.college}), "
+                                           f"신인 드래프트 {rnd}라운드 지명 (전체 {pick}순위)",
+                                           w.user_team_id, pid, {"round": rnd, "pick": pick}))
+        picks = {pid: v for pid, v in picks.items() if pid not in college}
+        w.draft_results.update(picks)
+        overseas = {pid for pid, why in getattr(ev, "skip_draft", {}).items() if why == "overseas"}
+        w.college = [c for c in w.college if c.draft_year > w.year]
+        w.college += go_to_college([p for p in everyone if p.id not in overseas], picks, w.year,
+                                   self.rng, school_of)
         user_ids = {p.id for p in self.world.user_team.roster}
         for pid, (rnd, pick) in sorted(picks.items(), key=lambda kv: kv[1][1]):
             if pid in user_ids:
@@ -498,6 +523,7 @@ class Engine:
                 p.joined_week = w.abs_week
                 team.roster.append(p)
         w.draft_results.clear()
+        w.draft_board = []
         w.season_stats.clear()
         self.results.clear()
         self._start_year()

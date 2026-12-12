@@ -480,7 +480,7 @@ def would_start(p: Player, team: "Team") -> bool:
     stay = [q for q in team.roster if q.grade < 3 and q is not p]
     if p.is_pitcher:
         better = sum(1 for q in stay if q.is_pitcher and q.pitching_rating() > p.pitching_rating())
-        return better < 2                    # one of the top two arms
+        return better < 3                    # one of the top three arms
     return not any(q.position == p.position and q.hitting_rating() > p.hitting_rating() for q in stay)
 
 
