@@ -313,13 +313,14 @@ class Career:
 def move_to(engine: "Engine", team_id: str) -> None:
     """The manager takes over another school: it becomes the user's team, the
     old one goes back to an AI coach. What was tied to the old players (plans,
-    promises, watched players) stays behind; scouting knowledge comes along."""
+    promises, watched players) stays behind, and so does the head coach (the
+    new school has its own, coaches.py); scouting knowledge comes along."""
     w = engine.world
     old, new = w.user_team, w.team(team_id)
-    philosophy = getattr(old.policy, "philosophy", "fundamentals")
     old.is_user, old.policy, old.staff_plan = False, AdaptiveCoach(), None
-    new.is_user, new.policy, new.staff_plan = True, AutoCoach(philosophy), None
+    new.is_user, new.policy, new.staff_plan = True, AutoCoach(), None
     w.user_team_id = new.id
+    engine.coaching.start(engine)           # that school's head coach, its budget and candidates
     w.origin = None                         # the first goal belonged to the first school
     engine.user_plan.clear()
     engine.auto_players.clear()

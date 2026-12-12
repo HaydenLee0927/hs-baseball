@@ -62,6 +62,7 @@ var game_screen
 var ceremony_view
 var event_view
 var career_view
+var coach_view
 var settings_popup
 var decisions := []         # special-event decisions waiting for the manager
 var club := {}              # discipline, support, event options (bridge "events" minus decisions)
@@ -295,6 +296,10 @@ func _build_ui() -> void:
 	decision_btn.tooltip_text = "정하지 않은 일. 다음 주까지 두면 기본 선택으로 처리됩니다"
 	decision_btn.hide()
 	hb.add_child(decision_btn)
+	var co := _button("코치", Color.TRANSPARENT, Color("#f6f1e6"), func(): coach_view.open())
+	co.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	co.tooltip_text = "수석코치, 올해 후보와 예산, 감독 부재 시 지침"
+	hb.add_child(co)
 	var ct := _button("계약", Color.TRANSPARENT, Color("#f6f1e6"), func(): career_view.open())
 	ct.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ct.tooltip_text = "감독 계약, 올해 근무평가, 지난 평가"
@@ -358,6 +363,9 @@ func _build_ui() -> void:
 	career_view = preload("res://career_view.gd").new()
 	add_child(career_view)
 	career_view.build(self)
+	coach_view = preload("res://coach_view.gd").new()
+	add_child(coach_view)
+	coach_view.build(self)
 	settings_popup = preload("res://settings_popup.gd").new()
 	add_child(settings_popup)
 	settings_popup.build(self)
@@ -804,7 +812,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev.pressed and not ev.echo and ev.keycode == KEY_S and ev.ctrl_pressed:
 		save_popup.open()
 		get_viewport().set_input_as_handled()
-	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not event_view.is_open() and not settings_popup.visible and not career_view.visible and not busy:
+	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not event_view.is_open() and not settings_popup.visible and not career_view.visible and not coach_view.visible and not busy:
 		_on_advance()
 		get_viewport().set_input_as_handled()
 
@@ -1035,6 +1043,15 @@ func _run_automation() -> void:
 					_show_week(r)
 					break
 		get_tree().create_timer(float(args.get("shot-at", "0.5"))).timeout.connect(_shot.bind(args["shot"]))
+		return
+	if args.has("coach"):   # --coach [--weeks=N]: the head-coach screen
+		for i in int(args.get("weeks", "0")):
+			_advance()
+			result_popup.close()
+		coach_view.open()
+		for i in 8:
+			await get_tree().process_frame
+		_shot(args["shot"])
 		return
 	if args.has("career"):   # --career=review|offers [--take]: the first contract review, or the first job offers
 		for i in 52 * 6:
