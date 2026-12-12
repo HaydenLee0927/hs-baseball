@@ -247,7 +247,8 @@ class Engine:
             days = self.training_factor(team)
             for p in team.roster:
                 d = days * player_factor(p) if team.is_user else days
-                if train_week(p, self._assignment(team, p), self.rng, days_factor=d) == "injury":
+                cb = w.coach_bonus if team.is_user else 1.0
+                if train_week(p, self._assignment(team, p), self.rng, days_factor=d, coach_bonus=cb) == "injury":
                     report.events.append(Event("injury", f"{p.name} 훈련 중 부상 ({p.injury_weeks}주)",
                                                team.id, p.id))
                 grow_body(p, w.week)
