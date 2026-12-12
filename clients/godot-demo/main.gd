@@ -57,6 +57,9 @@ var season_view
 var scout_view
 var result_popup
 var save_popup
+var game_screen
+var watch_games := true     # play our games on the in-game screen
+var busy := false
 var view_buttons := {}
 var timeline: HBoxContainer
 
@@ -276,6 +279,11 @@ func _build_ui() -> void:
 	var skip := _button("다음 경기까지  ▶▶", Color.TRANSPARENT, Color("#f6f1e6"), _advance_to_next_game)
 	skip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(skip)
+	var watch := _toggle("경기 관전", func(): watch_games = not watch_games, true)
+	watch.button_pressed = true
+	watch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	watch.tooltip_text = "끄면 경기는 수석코치가 맡고 결과만 봅니다"
+	hb.add_child(watch)
 	var sv := _button("저장", Color.TRANSPARENT, Color("#f6f1e6"), func(): save_popup.open())
 	sv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sv.tooltip_text = "저장 / 불러오기 (Ctrl+S)"
@@ -316,6 +324,9 @@ func _build_ui() -> void:
 	save_popup = preload("res://save_popup.gd").new()
 	add_child(save_popup)
 	save_popup.build(self)
+	game_screen = preload("res://game_screen.gd").new()
+	add_child(game_screen)
+	game_screen.build(self)
 
 	# left column: roster + log
 	var left := VBoxContainer.new()
@@ -750,7 +761,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev.pressed and not ev.echo and ev.keycode == KEY_S and ev.ctrl_pressed:
 		save_popup.open()
 		get_viewport().set_input_as_handled()
-	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible:
+	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not busy:
 		_on_advance()
 		get_viewport().set_input_as_handled()
 
@@ -784,29 +795,62 @@ func _on_plan_selected(index: int, id: String, opt: OptionButton) -> void:
 
 
 func _on_advance() -> void:
-	var reply := _advance()
+	if busy:
+		return
+	busy = true
+	var reply: Dictionary
+	if watch_games:
+		reply = await _advance_watched()
+	else:
+		reply = _advance()
+	busy = false
 	if not reply.is_empty() and (reply["box"].size() or reply["tournament"] != null):
 		result_popup.show_week(reply)
 
 
 ## Skip quiet weeks: advance until a week with our game, news or a tournament (at most 12).
 func _advance_to_next_game() -> void:
+	if busy:
+		return
+	busy = true
 	for i in 12:
-		var reply := _advance()
+		var reply: Dictionary
+		if watch_games:
+			reply = await _advance_watched()
+		else:
+			reply = _advance()
 		if reply.is_empty():
-			return
+			break
 		if reply["box"].size() or reply["news"].size() or reply["tournament"] != null:
 			if reply["box"].size() or reply["tournament"] != null:
 				result_popup.show_week(reply)
-			return
+			break
+	busy = false
+
+
+## Advance one week, watching our games on the in-game screen.
+func _advance_watched() -> Dictionary:
+	var before := _snapshot()
+	var reply := _call({"cmd": "advance", "live": true})
+	if not reply.is_empty() and (reply.get("live", false) or reply.get("events", []).size()):
+		reply = await game_screen.run(reply)
+	return _apply_week(reply, before)
 
 
 func _advance() -> Dictionary:
-	var before := {}
+	var before := _snapshot()
+	return _apply_week(_call({"cmd": "advance"}), before)
+
+
+func _snapshot() -> Dictionary:
+	var before := {"label": state["label"]}
 	for p in state["roster"]:
 		before[p["id"]] = p
-	var label: String = state["label"]
-	var reply := _call({"cmd": "advance"})
+	return before
+
+
+func _apply_week(reply: Dictionary, before: Dictionary) -> Dictionary:
+	var label: String = before["label"]
 	if reply.is_empty():
 		return {}
 	state = reply["state"]
@@ -880,9 +924,26 @@ func _run_automation() -> void:
 				_on_plan_selected(i, p["id"], opt)
 		opt.free()
 	for i in int(args.get("weeks", "0")):
-		_on_advance()
+		_advance()
 	for i in int(args.get("skips", "0")):
-		_advance_to_next_game()
+		for k in 12:   # quiet weeks until a week with our game
+			if _advance().get("box", []).size():
+				break
+	if args.has("watch"):   # --watch [--full] [--ff] [--shot-at=SEC]: open the in-game screen
+		game_screen.force_full = args.has("full")
+		game_screen.skip_to_stop = args.has("ff")
+		game_screen.auto_decide = args.has("auto-decide")
+		if args.has("shot-at"):
+			get_tree().create_timer(float(args["shot-at"])).timeout.connect(_shot.bind(args["shot"]))
+		if args.has("auto-decide"):   # play several watched weeks end to end, then show the result
+			for i in int(args.get("weeks-watched", "3")):
+				game_screen.skip_to_stop = true
+				var r: Dictionary = await _advance_watched()
+				result_popup.show_week(r)
+			_shot(args["shot"])
+			return
+		_advance_watched()
+		return
 	if not args.has("popup"):
 		result_popup.close()
 	if args.get("view", "") == "season":
@@ -932,6 +993,10 @@ func _run_automation() -> void:
 	if args.has("shot"):
 		for i in 8:
 			await get_tree().process_frame
-		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png(args["shot"])
-		get_tree().quit()
+		_shot(args["shot"])
+
+
+func _shot(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	get_tree().quit()
