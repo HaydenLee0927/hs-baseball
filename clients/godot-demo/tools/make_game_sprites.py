@@ -6,7 +6,7 @@ sprite is a horizontal strip of equal frames:
     pitcher_<slot>_<hand>_<team>.png   15 frames, 72x88 each, seen from behind
                                        (center-field broadcast camera)
                                        slot = over/three_quarter/side/under
-    batter_<hand>_<team>.png           14 frames, 40x36 each: stance 0-1,
+    batter_<hand>_<team>.png           14 frames, 44x40 each: stance 0-1,
                                        load 2-4, swing 5-13 (contact = 8)
     fielder_<team>.png, runner_<team>.png   5 frames, 10x14: idle, run 1-4
     catcher_<team>.png, umpire.png     single frame
@@ -70,38 +70,6 @@ def step(p, angle, length):
     return (p[0] + length * math.cos(a), p[1] - length * math.sin(a))
 
 
-def lerp_angle(a, b, t):
-    diff = (b - a + 180) % 360 - 180
-    return a + diff * t
-
-
-def tween(keys, n):
-    """keys: {frame: pose dict}. Returns n poses; numbers ease between keyframes,
-    other values (flags) hold from the previous keyframe."""
-    frames = sorted(keys)
-    out = []
-    for f in range(n):
-        k0 = max(k for k in frames if k <= f)
-        later = [k for k in frames if k > f]
-        if not later:
-            out.append(dict(keys[k0]))
-            continue
-        k1 = later[0]
-        t = (f - k0) / (k1 - k0)
-        t = t * t * (3 - 2 * t)
-        a, b = keys[k0], keys[k1]
-        pose = {}
-        for name, v in a.items():
-            if isinstance(v, bool) or isinstance(v, str):
-                pose[name] = v
-            elif name.endswith("_a"):
-                pose[name] = lerp_angle(v, b[name], t)
-            else:
-                pose[name] = v + (b[name] - v) * t
-        out.append(pose)
-    return out
-
-
 # ------------------------------------------------------------------ pitcher
 # A small 3D skeleton seen from the center-field camera, behind and a little
 # above the mound. World axes (pixels): x = screen right (third-base side),
@@ -113,8 +81,8 @@ def tween(keys, n):
 # Hands and feet are targets (two-bone IK keeps limb lengths); `yh`/`ys` are
 # the facing of hips and shoulders in degrees (0 = third base, 90 = home).
 CAM_ELEV = math.radians(24)
-CAM_YAW = math.radians(18)    # broadcast camera sits a little off center: the plate side drifts left
-PITCHER_W, PITCHER_H, GROUND, RUBBER_X = 80, 92, 88, 48
+CAM_YAW = 0.0    # camera straight behind the mound, so a stride at the plate goes straight up the screen
+PITCHER_W, PITCHER_H, GROUND, RUBBER_X = 80, 92, 88, 38
 THIGH = SHIN = 17
 UPPER = FORE = 12
 SPINE = 21
@@ -136,19 +104,19 @@ PITCH_KEYS = {   # frame: pose (vectors are (x, y, z))
             lfoot=(2, 9, 32), rfoot=(0, 0, -2), lknee=(1, 0.5, 0.5), rknee=(1, 0, 0),
             lhand=(0, 1, 12), rhand=(3, -10, -7), lelb=(0, -0.3, 1), relb=(1, -0.5, -1)),
     8: dict(pelvis=(0, 24, 22), yh=20, ys=-10, lean=(0, 0, 1),
-            lfoot=(0, 0, 50), rfoot=(1, 1, 0), lknee=(0.6, 0, 1), rknee=(0.5, -0.2, 1),
+            lfoot=(2, 0, 50), rfoot=(1, 1, 0), lknee=(0.6, 0, 1), rknee=(0.5, -0.2, 1),
             lhand=(-1, -1, 12), rhand=(5, 7, -6), lelb=(0, 0, 1), relb=(1, -0.2, -1)),
     9: dict(pelvis=(0, 23, 27), yh=55, ys=30, lean=(0, -1, 4),
-            lfoot=(0, 0, 50), rfoot=(2, 2, 6), lknee=(0.3, 0, 1), rknee=(0.4, -0.3, 1),
+            lfoot=(2, 0, 50), rfoot=(2, 2, 6), lknee=(0.3, 0, 1), rknee=(0.4, -0.3, 1),
             lhand=(-3, -3, 8), rhand=(5, 9, -9), lelb=(-1, -1, 0.5), relb=(1, 0, -0.5)),
     10: dict(pelvis=(0, 22, 31), yh=80, ys=88, lean=(0, -2, 8),
-             lfoot=(0, 0, 50), rfoot=(3, 4, 10), lknee=(0, 0, 1), rknee=(0.3, -0.5, 1),
+             lfoot=(2, 0, 50), rfoot=(3, 4, 10), lknee=(0, 0, 1), rknee=(0.3, -0.5, 1),
              lhand=(-5, -6, 4), rhand=(2, 10, 9), lelb=(-1, -1, 0), relb=(1, 0, -0.3)),
     11: dict(pelvis=(0, 20, 34), yh=92, ys=104, lean=(-1, -6, 15),
-             lfoot=(0, 0, 50), rfoot=(4, 8, 14), lknee=(-0.1, 0, 1), rknee=(0.3, -0.8, 0.6),
+             lfoot=(2, 0, 50), rfoot=(4, 8, 14), lknee=(-0.1, 0, 1), rknee=(0.3, -0.8, 0.6),
              lhand=(-6, -8, 3), rhand=(-3, -6, 14), lelb=(-1, -1, -0.2), relb=(0.5, -0.5, 1)),
     12: dict(pelvis=(-1, 19, 37), yh=100, ys=118, lean=(-2, -9, 17),
-             lfoot=(0, 0, 50), rfoot=(4, 13, 20), lknee=(-0.2, 0, 1), rknee=(0.2, -1, 0.3),
+             lfoot=(2, 0, 50), rfoot=(4, 13, 20), lknee=(-0.2, 0, 1), rknee=(0.2, -1, 0.3),
              lhand=(-6, -9, 2), rhand=(-12, -16, 10), lelb=(-1, -1, -0.3), relb=(0, -1, 1)),
     14: dict(pelvis=(0, 27, 42), yh=90, ys=92, lean=(0, -1, 4),
              lfoot=(-5, 0, 50), rfoot=(6, 0, 46), lknee=(-0.5, 0, 1), rknee=(0.5, 0, 1),
@@ -368,61 +336,122 @@ def release_points():
 
 
 # ------------------------------------------------------------------ batter
-# Seen from the pitcher's side; right-handed batter faces the plate (image left).
+# Same skeleton, smaller, seen from the same camera. A right-handed batter
+# stands on the third-base side of the plate (screen right), side-on: chest
+# toward the plate (screen left), front shoulder toward the pitcher and the
+# camera, feet one behind the other along the pitch line. z grows toward the
+# catcher here, so the back foot sits higher on screen than the front foot.
+BATTER_W, BATTER_H, BAT_GROUND, BAT_X, BAT_K = 44, 40, 37, 22, 0.42
+BAT_LEN = 30
 BAT_KEYS = {
-    0: dict(hx=19, crouch=0, lth_a=250, lsh_a=270, rth_a=290, rsh_a=270, hand_dx=4, hand_dy=-3, bat_a=62, plant="both", smear=False),
-    1: dict(hx=19, crouch=0, lth_a=250, lsh_a=270, rth_a=290, rsh_a=270, hand_dx=4, hand_dy=-4, bat_a=72, plant="both", smear=False),
-    3: dict(hx=21, crouch=1, lth_a=225, lsh_a=255, rth_a=285, rsh_a=268, hand_dx=6, hand_dy=-4, bat_a=55, plant="r", smear=False),
-    4: dict(hx=21, crouch=1, lth_a=225, lsh_a=255, rth_a=285, rsh_a=268, hand_dx=7, hand_dy=-4, bat_a=50, plant="r", smear=False),
-    6: dict(hx=18, crouch=2, lth_a=235, lsh_a=260, rth_a=300, rsh_a=280, hand_dx=4, hand_dy=-2, bat_a=20, plant="both", smear=False),
-    8: dict(hx=17, crouch=2, lth_a=240, lsh_a=262, rth_a=305, rsh_a=285, hand_dx=-2, hand_dy=0, bat_a=180, plant="both", smear=True),
-    10: dict(hx=17, crouch=1, lth_a=245, lsh_a=265, rth_a=300, rsh_a=290, hand_dx=-6, hand_dy=-2, bat_a=150, plant="both", smear=False),
-    13: dict(hx=18, crouch=0, lth_a=250, lsh_a=268, rth_a=295, rsh_a=300, hand_dx=-3, hand_dy=-6, bat_a=20, plant="both", smear=False),
+    0: dict(pelvis=(3, 30, 0), yh=185, ys=190, lean=(-1, 0, 1), lfoot=(-1, 0, -11), rfoot=(2, 0, 11),
+            lknee=(-1, 0, -0.3), rknee=(-1, 0, 0.3), hands=(3, -1, 9), bat=(0.2, 0.85, 0.45)),
+    1: dict(pelvis=(3, 30, 0), yh=185, ys=190, lean=(-1, 0, 1), lfoot=(-1, 0, -11), rfoot=(2, 0, 11),
+            lknee=(-1, 0, -0.3), rknee=(-1, 0, 0.3), hands=(3, 0, 9), bat=(0.05, 0.9, 0.4)),
+    3: dict(pelvis=(4, 31, 2), yh=188, ys=200, lean=(0, 0, 2), lfoot=(0, 5, -8), rfoot=(1, 0, 11),
+            lknee=(-1, 0.3, -0.3), rknee=(-1, 0, 0.3), hands=(4, 0, 12), bat=(0.3, 0.7, 0.65)),
+    4: dict(pelvis=(4, 31, 2), yh=188, ys=202, lean=(0, 0, 2), lfoot=(0, 5, -8), rfoot=(1, 0, 11),
+            lknee=(-1, 0.3, -0.3), rknee=(-1, 0, 0.3), hands=(4, 0, 13), bat=(0.3, 0.65, 0.7)),
+    5: dict(pelvis=(2, 28, -2), yh=192, ys=198, lean=(-1, 0, 1), lfoot=(0, 0, -17), rfoot=(1, 0, 11),
+            lknee=(-1, 0, -0.5), rknee=(-1, 0, 0.3), hands=(3, -1, 11), bat=(0.25, 0.6, 0.75)),
+    6: dict(pelvis=(1, 27, -3), yh=228, ys=212, lean=(-1, 0, 0), lfoot=(0, 0, -17), rfoot=(1, 0, 11),
+            lknee=(-1, 0, -0.5), rknee=(-1, 0, 0), hands=(0, -3, 7), bat=(0.6, 0.3, 0.75)),
+    7: dict(pelvis=(0, 27, -3), yh=252, ys=238, lean=(-2, 0, -1), lfoot=(0, 0, -17), rfoot=(1, 1, 10),
+            lknee=(-1, 0, -0.5), rknee=(-1, -0.3, -0.3), hands=(-4, -6, 2), bat=(0.4, 0.05, 0.9)),
+    8: dict(pelvis=(-1, 27, -3), yh=266, ys=264, lean=(-2, 0, -2), lfoot=(0, 0, -17), rfoot=(0, 2, 9),
+            lknee=(-1, 0, -0.5), rknee=(-0.5, -0.5, -0.5), hands=(-8, -7, -2), bat=(-0.9, 0.05, -0.4)),
+    10: dict(pelvis=(-1, 27, -3), yh=275, ys=292, lean=(-2, 0, -3), lfoot=(0, 0, -17), rfoot=(0, 3, 8),
+             lknee=(-1, 0, -0.5), rknee=(-0.3, -0.5, -0.8), hands=(-8, -3, -8), bat=(-0.3, 0.15, -0.95)),
+    13: dict(pelvis=(-1, 28, -3), yh=275, ys=312, lean=(-1, 0, -2), lfoot=(0, 0, -17), rfoot=(0, 3, 8),
+             lknee=(-1, 0, -0.5), rknee=(-0.3, -0.5, -0.8), hands=(-2, 3, -6), bat=(0.6, 0.5, 0.6)),
 }
 
 
-def draw_batter(team, p):
-    cap, dark = TEAMS[team]
-    im = Image.new("RGBA", (40, 36), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    hip = (p["hx"], 0.0)
-    lhip, rhip = (hip[0] - 2, 0.0), (hip[0] + 2, 0.0)
-    lknee = step(lhip, p["lth_a"], 6)
-    lfoot = step(lknee, p["lsh_a"], 6)
-    rknee = step(rhip, p["rth_a"], 6)
-    rfoot = step(rknee, p["rsh_a"], 6)
-    feet = {"l": lfoot[1], "r": rfoot[1], "both": max(lfoot[1], rfoot[1])}[p["plant"]]
-    dy = 34 - feet
+def batter_skeleton(p):
+    pelvis = _v(*p["pelvis"])
+    lh, ls = left_of(p["yh"]), left_of(p["ys"])
+    lhip, rhip = add(pelvis, mul(lh, 5)), add(pelvis, mul(lh, -5))
+    chest = add(add(pelvis, (0, SPINE, 0)), p["lean"])
+    lsh, rsh = add(chest, mul(ls, 8)), add(chest, mul(ls, -8))
+    head = add(chest, (0, 9, 0))
+    hands = add(chest, p["hands"])
+    lknee, lfoot = ik(lhip, _v(*p["lfoot"]), THIGH, SHIN, _v(*p["lknee"]))
+    rknee, rfoot = ik(rhip, _v(*p["rfoot"]), THIGH, SHIN, _v(*p["rknee"]))
+    lelb, lhand = ik(lsh, hands, UPPER, FORE, (0, -1, 0))
+    relb, rhand = ik(rsh, add(hands, (0, 2, 0)), UPPER, FORE, (0, -1, 0.3))
+    tip = add(hands, mul(norm(_v(*p["bat"])), BAT_LEN))
+    return dict(chest=chest, head=head, fs=facing(p["ys"]), lhip=lhip, rhip=rhip, lsh=lsh, rsh=rsh,
+                lknee=lknee, lfoot=lfoot, rknee=rknee, rfoot=rfoot, lelb=lelb, lhand=lhand,
+                relb=relb, rhand=rhand, hands=hands, tip=tip)
 
-    def m(pt):
-        return (pt[0], pt[1] + dy)
-    hip, lhip, rhip, lknee, lfoot, rknee, rfoot = map(m, (hip, lhip, rhip, lknee, lfoot, rknee, rfoot))
-    neck = (hip[0] + p["crouch"] * -0.5, hip[1] - 11 + p["crouch"])
-    head = (neck[0], neck[1] - 5)
-    hands = (neck[0] + p["hand_dx"], neck[1] + 3 + p["hand_dy"])
-    tip = step(hands, p["bat_a"], 13)
-    for hp, kn, ft in ((rhip, rknee, rfoot), (lhip, lknee, lfoot)):
-        limb(d, hp, kn, 3, WHITE)
-        limb(d, kn, ft, 3, WHITE)
-        d.point([ft], fill=dark)
-    if p["smear"]:
-        start = step(hands, p["bat_a"] - 40, 12)
-        d.polygon([hands, start, step(hands, p["bat_a"] - 20, 14), tip], fill=SMEAR)
-    d.polygon([(neck[0] - 5, neck[1] + 1), (neck[0] + 5, neck[1] + 1), (hip[0] + 4, hip[1]), (hip[0] - 4, hip[1])], fill=WHITE)
-    d.line([(hip[0] - 4, hip[1] - 1), (hip[0] + 4, hip[1] - 1)], fill=dark, width=2)
-    d.ellipse([head[0] - 4, head[1] - 4, head[0] + 4, head[1] + 4], fill=SKIN)
-    d.pieslice([head[0] - 5, head[1] - 5, head[0] + 5, head[1] + 5], 180, 360, fill=dark)    # helmet
-    d.rectangle([head[0] - 6, head[1] - 2, head[0] - 3, head[1]], fill=dark)               # brim toward pitcher
-    d.point([(head[0] - 2, head[1]), (head[0] + 1, head[1])], fill=OUTLINE)
-    behind = 90 < p["bat_a"] % 360 < 270
-    if not behind:
-        limb(d, hands, tip, 2, BAT)
-    limb(d, (neck[0] + 4, neck[1] + 2), hands, 2, WHITE)
-    limb(d, (neck[0] - 4, neck[1] + 2), hands, 2, WHITE)
-    d.point([hands], fill=SKIN)
-    if behind:
-        limb(d, hands, tip, 2, BAT)
+
+def project_batter(p):
+    x, y, z = p
+    e = math.radians(28)
+    return (BAT_X + x * BAT_K, BAT_GROUND - (y * math.cos(e) + z * math.sin(e)) * BAT_K), z
+
+
+def draw_batter(team, p, frame, prev_tips=()):
+    cap, dark = TEAMS[team]
+    im = Image.new("RGBA", (BATTER_W, BATTER_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    s = batter_skeleton(p)
+    P = {k: project_batter(v)[0] for k, v in s.items() if k != "fs"}
+    Z = {k: project_batter(v)[1] for k, v in s.items() if k != "fs"}
+    parts = []
+
+    def leg(side):
+        def f():
+            limb(d, P[side + "hip"], P[side + "knee"], 3, WHITE)
+            limb(d, P[side + "knee"], P[side + "foot"], 3, WHITE)
+            d.point([P[side + "foot"]], fill=dark)
+        parts.append(((Z[side + "hip"] + Z[side + "foot"]) / 2, f))
+
+    def arm(side):
+        def f():
+            limb(d, P[side + "sh"], P[side + "elb"], 2, WHITE)
+            limb(d, P[side + "elb"], P[side + "hand"], 2, WHITE)
+        parts.append(((Z[side + "sh"] + Z[side + "hand"]) / 2, f))
+
+    def torso():
+        top = ((P["lsh"][0] + P["rsh"][0]) / 2, (P["lsh"][1] + P["rsh"][1]) / 2)
+        bot = ((P["lhip"][0] + P["rhip"][0]) / 2, (P["lhip"][1] + P["rhip"][1]) / 2)
+        d.line([top, bot], fill=WHITE, width=5)
+        d.polygon([P["lsh"], P["rsh"], P["rhip"], P["lhip"]], fill=WHITE)
+        d.line([P["lhip"], P["rhip"]], fill=dark, width=1)
+
+    def head():
+        h = P["head"]
+        d.ellipse([h[0] - 4, h[1] - 4, h[0] + 4, h[1] + 4], fill=SKIN)
+        d.pieslice([h[0] - 5, h[1] - 5, h[0] + 5, h[1] + 4], 180, 360, fill=dark)    # helmet
+        side = 1 if s["fs"][0] >= 0 else -1
+        x0, x1 = sorted((h[0] + side * 3, h[0] + side * 6))
+        d.rectangle([x0, h[1] - 1, x1, h[1]], fill=dark)                              # brim
+        d.point([(h[0] + side * 2, h[1] + 1)], fill=OUTLINE)                           # eye
+
+    def bat():
+        if prev_tips:
+            d.polygon([P["hands"]] + [project_batter(t)[0] for t in prev_tips] + [P["tip"]], fill=SMEAR)
+        limb(d, P["hands"], P["tip"], 2, BAT)
+        d.point([P["hands"]], fill=SKIN)
+
+    leg("l")
+    leg("r")
+    arm("l")
+    arm("r")
+    parts.append(((Z["lsh"] + Z["rsh"] + Z["lhip"] + Z["rhip"]) / 4, torso))
+    parts.append((Z["head"] - 0.5, head))
+    parts.append(((Z["hands"] + Z["tip"]) / 2, bat))
+    for _, f in sorted(parts, key=lambda t: -t[0]):
+        f()
     return outline(im)
+
+
+def batter_frames(team):
+    poses = tween_vec(BAT_KEYS, BATTER_FRAMES)
+    tips = [batter_skeleton(q)["tip"] for q in poses]
+    return [draw_batter(team, p, i, tips[i - 2:i] if i in (CONTACT_FRAME, CONTACT_FRAME + 1) else ())
+            for i, p in enumerate(poses)]
 
 
 def small_frames(team, runner):
@@ -482,7 +511,6 @@ def save_both_hands(frames, name):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     n = 0
-    bat_poses = tween(BAT_KEYS, BATTER_FRAMES)
     for team in TEAMS:
         for slot in SLOTS:
             poses = pitch_poses(slot)
@@ -491,7 +519,7 @@ def main():
                       for i, p in enumerate(poses)]
             save_both_hands(frames, f"pitcher_{slot}_{{hand}}_{team}.png")
             n += 2
-        save_both_hands([draw_batter(team, p) for p in bat_poses], f"batter_{{hand}}_{team}.png")
+        save_both_hands(batter_frames(team), f"batter_{{hand}}_{team}.png")
         catcher(team).save(OUT / f"catcher_{team}.png")
         strip(small_frames(team, False)).save(OUT / f"fielder_{team}.png")
         strip(small_frames(team, True)).save(OUT / f"runner_{team}.png")

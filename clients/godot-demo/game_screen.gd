@@ -373,17 +373,17 @@ class Stage extends Node2D:
 		Vector2(128, 108), Vector2(98, 126), Vector2(70, 62), Vector2(160, 40), Vector2(250, 62)]
 	# sprite strips from tools/make_game_sprites.py (frame sizes and key frames must match)
 	const PITCHER_SIZE := Vector2(80, 92)
-	const PITCHER_AT := Vector2(112, 86)
+	const PITCHER_AT := Vector2(122, 86)
 	const STRIDE_FRAME := 8
 	const RELEASE_FRAME := 10
 	# seconds per pitcher frame at x1
 	# pose to pose: hold the set and the top of the leg lift, then whip through
 	# stride -> release in a few quick frames (as in pixel baseball games like 야구9단)
 	const PITCH_TIMES := [0.3, 0.05, 0.05, 0.06, 0.08, 0.2, 0.04, 0.04, 0.05, 0.03, 0.07, 0.05, 0.08, 0.08, 0.12]
-	const RELEASE_HAND := {"over": Vector2(35, 24), "three_quarter": Vector2(46, 24),
-		"side": Vector2(57, 33), "under": Vector2(60, 45)}   # printed by make_game_sprites.py
-	const STRIDE_FOOT := Vector2(33, 69)
-	const BATTER_SIZE := Vector2(40, 36)
+	const RELEASE_HAND := {"over": Vector2(40, 23), "three_quarter": Vector2(51, 24),
+		"side": Vector2(63, 35), "under": Vector2(66, 48)}   # printed by make_game_sprites.py
+	const STRIDE_FOOT := Vector2(40, 68)
+	const BATTER_SIZE := Vector2(44, 40)
 	const CONTACT_FRAME := 8
 	const SMALL_SIZE := Vector2(10, 14)
 	var mode := "broadcast"
@@ -661,7 +661,7 @@ class Stage extends Node2D:
 		draw_rect(Rect2(154, 160, 12, 2), Color("#f6f1e6"))
 		_tex(_t("umpire"), Vector2(151, 50))
 		_tex(_t(catcher_key), Vector2(149, 58))
-		_frame(_t(batter_key), batter_frame, BATTER_SIZE, Vector2(167 if batter_right else 113, 40))
+		_frame(_t(batter_key), batter_frame, BATTER_SIZE, Vector2(164 if batter_right else 113, 37))
 		for i in trail.size() - 1:
 			draw_circle((trail[i] as Vector2).round(), ball_size * 0.7, Color(1, 1, 1, 0.15 + 0.12 * i))
 		if ball.x > 0:
