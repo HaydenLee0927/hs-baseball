@@ -37,6 +37,7 @@ SMEAR = (246, 241, 230, 150)
 PITCH_FRAMES = 15
 RELEASE_FRAME = 10      # ball leaves the hand (game_screen.gd uses the same numbers)
 STRIDE_FRAME = 8        # front foot lands
+SMEAR_FRAMES = (10, 11)  # arm whips through: smear over the last two hand positions
 BATTER_FRAMES = 14
 CONTACT_FRAME = 8
 
@@ -143,10 +144,10 @@ PITCH_KEYS = {   # frame: pose (vectors are (x, y, z))
     10: dict(pelvis=(0, 22, 31), yh=80, ys=88, lean=(0, -2, 8),
              lfoot=(0, 0, 50), rfoot=(3, 4, 10), lknee=(0, 0, 1), rknee=(0.3, -0.5, 1),
              lhand=(-5, -6, 4), rhand=(2, 10, 9), lelb=(-1, -1, 0), relb=(1, 0, -0.3)),
-    11: dict(pelvis=(0, 21, 34), yh=92, ys=104, lean=(-1, -3, 11),
+    11: dict(pelvis=(0, 20, 34), yh=92, ys=104, lean=(-1, -6, 15),
              lfoot=(0, 0, 50), rfoot=(4, 8, 14), lknee=(-0.1, 0, 1), rknee=(0.3, -0.8, 0.6),
              lhand=(-6, -8, 3), rhand=(-3, -6, 14), lelb=(-1, -1, -0.2), relb=(0.5, -0.5, 1)),
-    12: dict(pelvis=(-1, 20, 37), yh=100, ys=118, lean=(-2, -5, 13),
+    12: dict(pelvis=(-1, 19, 37), yh=100, ys=118, lean=(-2, -9, 17),
              lfoot=(0, 0, 50), rfoot=(4, 13, 20), lknee=(-0.2, 0, 1), rknee=(0.2, -1, 0.3),
              lhand=(-6, -9, 2), rhand=(-12, -16, 10), lelb=(-1, -1, -0.3), relb=(0, -1, 1)),
     14: dict(pelvis=(0, 27, 42), yh=90, ys=92, lean=(0, -1, 4),
@@ -268,7 +269,8 @@ def skeleton(p):
                 lknee=lknee, lfoot=lfoot, rknee=rknee, rfoot=rfoot, lelb=lelb, lhand=lhand, relb=relb, rhand=rhand)
 
 
-def draw_pitcher(team, p, frame):
+def draw_pitcher(team, p, frame, trail=()):
+    """trail: throwing-hand points of the previous frames, for the arm smear."""
     cap, dark = TEAMS[team]
     im = Image.new("RGBA", (PITCHER_W, PITCHER_H), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -345,6 +347,10 @@ def draw_pitcher(team, p, frame):
             d.rectangle([x0, h[1] - 2, x1, h[1]], fill=cap)
     parts.append((Z["head"] - 0.5, head))
 
+    if trail:   # arm smear: a pale fan from the shoulder through the hand's recent path
+        def smear():
+            d.polygon([P["rsh"]] + [project(t)[0] for t in trail] + [P["rhand"]], fill=SMEAR)
+        parts.append((Z["rsh"] + 0.1, smear))
     for _, f in sorted(parts, key=lambda t: -t[0]):
         f()
     return outline(im)
@@ -479,7 +485,10 @@ def main():
     bat_poses = tween(BAT_KEYS, BATTER_FRAMES)
     for team in TEAMS:
         for slot in SLOTS:
-            frames = [draw_pitcher(team, p, i) for i, p in enumerate(pitch_poses(slot))]
+            poses = pitch_poses(slot)
+            hands = [skeleton(q)["rhand"] for q in poses]
+            frames = [draw_pitcher(team, p, i, hands[i - 2:i] if i in SMEAR_FRAMES else ())
+                      for i, p in enumerate(poses)]
             save_both_hands(frames, f"pitcher_{slot}_{{hand}}_{team}.png")
             n += 2
         save_both_hands([draw_batter(team, p) for p in bat_poses], f"batter_{{hand}}_{team}.png")

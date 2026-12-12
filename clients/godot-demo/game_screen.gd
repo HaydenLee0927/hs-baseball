@@ -377,7 +377,9 @@ class Stage extends Node2D:
 	const STRIDE_FRAME := 8
 	const RELEASE_FRAME := 10
 	# seconds per pitcher frame at x1
-	const PITCH_TIMES := [0.14, 0.06, 0.06, 0.06, 0.1, 0.12, 0.05, 0.05, 0.05, 0.04, 0.04, 0.05, 0.06, 0.07, 0.1]
+	# pose to pose: hold the set and the top of the leg lift, then whip through
+	# stride -> release in a few quick frames (as in pixel baseball games like 야구9단)
+	const PITCH_TIMES := [0.3, 0.05, 0.05, 0.06, 0.08, 0.2, 0.04, 0.04, 0.05, 0.03, 0.07, 0.05, 0.08, 0.08, 0.12]
 	const RELEASE_HAND := {"over": Vector2(35, 24), "three_quarter": Vector2(46, 24),
 		"side": Vector2(57, 33), "under": Vector2(60, 45)}   # printed by make_game_sprites.py
 	const STRIDE_FOOT := Vector2(33, 69)
