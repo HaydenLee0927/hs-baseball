@@ -24,12 +24,13 @@ def year_engine() -> tuple[Engine, list]:
 
 
 def test_rest_days_table():
-    assert rules.required_rest_days(30) == 0
-    assert rules.required_rest_days(31) == 1
-    assert rules.required_rest_days(46) == 2
-    assert rules.required_rest_days(61) == 3
-    assert rules.required_rest_days(75) == 3
-    assert rules.required_rest_days(76) == 4
+    assert rules.required_rest_days(45) == 0
+    assert rules.required_rest_days(46) == 1
+    assert rules.required_rest_days(60) == 1
+    assert rules.required_rest_days(61) == 2
+    assert rules.required_rest_days(76) == 3
+    assert rules.required_rest_days(90) == 3
+    assert rules.required_rest_days(91) == 4
     assert rules.required_rest_days(105) == 4
 
 

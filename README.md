@@ -172,8 +172,9 @@ against real Korean high-school stats.
 
 ## Rules status (`hsb/rules.py`)
 
-* VERIFIED: 105 pitches per day max, and rest days of 1/2/3/4 for 31/46/61/76+
-  pitches ([Nocut News, 2017](https://nocutnews.co.kr/news/4818007)).
+* VERIFIED: 105 pitches per day max, and rest days of 1/2/3/4 for 46/61/76/91+
+  pitches ([OSEN, 2026](https://osen.co.kr/article/G1112765681); the 2017
+  table with a 31-pitch threshold is out of date).
 * From the design report: 6-month transfer ban, no ban for schools under 30 players.
 * PLACEHOLDER: tie-break inning, called-game margins, outcome base rates, steal and error rates.
 
