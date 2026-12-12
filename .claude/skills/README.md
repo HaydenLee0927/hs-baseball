@@ -10,3 +10,5 @@ Copied unchanged from [gamedev-skills/awesome-gamedev-agent-skills](https://gith
 | game-ui-ux | Menu and management-screen layout rules for the UI layer, web or Godot |
 
 To update: re-copy the folder from upstream and review the diff before committing.
+
+More skills (all 79 + router) are stored, not loaded, in [`gamedev-skills/`](../../gamedev-skills/README.md). Copy one here to activate it.
