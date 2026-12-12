@@ -57,6 +57,11 @@ var season_view
 var scout_view
 var result_popup
 var save_popup
+var game_screen
+var ceremony_view
+var watch_games := true     # play our games on the in-game screen
+var busy := false
+var intro
 var view_buttons := {}
 var timeline: HBoxContainer
 
@@ -80,8 +85,7 @@ func _ready() -> void:
 	schedule = _call({"cmd": "schedule"}).get("weeks", [])
 	_render()
 	_log("[color=#6b6155]엔진 연결됨. 훈련을 정하고 '한 주 진행'을 누르세요.[/color]")
-	if not _call({"cmd": "saves"}).get("slots", {}).is_empty():
-		save_popup.open("이어하기")
+	intro.start(not _call({"cmd": "saves"}).get("slots", {}).is_empty())
 	_run_automation()
 
 
@@ -276,6 +280,11 @@ func _build_ui() -> void:
 	var skip := _button("다음 경기까지  ▶▶", Color.TRANSPARENT, Color("#f6f1e6"), _advance_to_next_game)
 	skip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(skip)
+	var watch := _toggle("경기 관전", func(): watch_games = not watch_games, true)
+	watch.button_pressed = true
+	watch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	watch.tooltip_text = "끄면 경기는 수석코치가 맡고 결과만 봅니다"
+	hb.add_child(watch)
 	var sv := _button("저장", Color.TRANSPARENT, Color("#f6f1e6"), func(): save_popup.open())
 	sv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sv.tooltip_text = "저장 / 불러오기 (Ctrl+S)"
@@ -316,6 +325,12 @@ func _build_ui() -> void:
 	save_popup = preload("res://save_popup.gd").new()
 	add_child(save_popup)
 	save_popup.build(self)
+	ceremony_view = preload("res://ceremony_view.gd").new()
+	add_child(ceremony_view)
+	ceremony_view.build(self)
+	game_screen = preload("res://game_screen.gd").new()
+	add_child(game_screen)
+	game_screen.build(self)
 
 	# left column: roster + log
 	var left := VBoxContainer.new()
@@ -399,6 +414,11 @@ func _build_ui() -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.tab_changed.connect(func(i): tab_index = i)
 	dv.add_child(tabs)
+
+	# intro / new-game flow, drawn over everything else
+	intro = preload("res://intro.gd").new()
+	add_child(intro)
+	intro.build(self)
 
 
 func _toggle(text: String, cb: Callable, on_dark := false) -> Button:
@@ -750,7 +770,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev.pressed and not ev.echo and ev.keycode == KEY_S and ev.ctrl_pressed:
 		save_popup.open()
 		get_viewport().set_input_as_handled()
-	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible:
+	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not busy:
 		_on_advance()
 		get_viewport().set_input_as_handled()
 
@@ -784,29 +804,71 @@ func _on_plan_selected(index: int, id: String, opt: OptionButton) -> void:
 
 
 func _on_advance() -> void:
-	var reply := _advance()
-	if not reply.is_empty() and (reply["box"].size() or reply["tournament"] != null):
-		result_popup.show_week(reply)
+	if busy:
+		return
+	busy = true
+	var reply: Dictionary
+	if watch_games:
+		reply = await _advance_watched()
+	else:
+		reply = _advance()
+	busy = false
+	_show_week(reply)
 
 
 ## Skip quiet weeks: advance until a week with our game, news or a tournament (at most 12).
 func _advance_to_next_game() -> void:
+	if busy:
+		return
+	busy = true
 	for i in 12:
-		var reply := _advance()
+		var reply: Dictionary
+		if watch_games:
+			reply = await _advance_watched()
+		else:
+			reply = _advance()
 		if reply.is_empty():
-			return
-		if reply["box"].size() or reply["news"].size() or reply["tournament"] != null:
-			if reply["box"].size() or reply["tournament"] != null:
-				result_popup.show_week(reply)
-			return
+			break
+		if reply["box"].size() or reply["news"].size() or reply["tournament"] != null or reply.get("ceremony") != null:
+			_show_week(reply)
+			break
+	busy = false
+
+
+## Games and tournament results in the week popup; draft day, graduation or
+## freshmen arrival on their own screen.
+func _show_week(reply: Dictionary) -> void:
+	if reply.is_empty():
+		return
+	if reply.get("ceremony") != null:
+		ceremony_view.open(reply["ceremony"])
+	elif reply["box"].size() or reply["tournament"] != null:
+		result_popup.show_week(reply)
+
+
+## Advance one week, watching our games on the in-game screen.
+func _advance_watched() -> Dictionary:
+	var before := _snapshot()
+	var reply := _call({"cmd": "advance", "live": true})
+	if not reply.is_empty() and (reply.get("live", false) or reply.get("events", []).size()):
+		reply = await game_screen.run(reply)
+	return _apply_week(reply, before)
 
 
 func _advance() -> Dictionary:
-	var before := {}
+	var before := _snapshot()
+	return _apply_week(_call({"cmd": "advance"}), before)
+
+
+func _snapshot() -> Dictionary:
+	var before := {"label": state["label"]}
 	for p in state["roster"]:
 		before[p["id"]] = p
-	var label: String = state["label"]
-	var reply := _call({"cmd": "advance"})
+	return before
+
+
+func _apply_week(reply: Dictionary, before: Dictionary) -> Dictionary:
+	var label: String = before["label"]
 	if reply.is_empty():
 		return {}
 	state = reply["state"]
@@ -870,7 +932,21 @@ func _run_automation() -> void:
 	if args.is_empty():
 		return
 	group = args.get("group", group)
+	if args.has("seed"):
+		state = _call({"cmd": "new", "seed": int(args["seed"])})["state"]
 	_render()
+	if args.has("ceremony"):   # --ceremony=draft|graduation|freshmen [--nth=N] [--shot-at=SEC]
+		var seen := 0
+		for i in 52 * 3:
+			var r := _advance()
+			var c = r.get("ceremony")
+			if c != null and c["kind"] == args["ceremony"]:
+				seen += 1
+				if seen >= int(args.get("nth", "1")):
+					_show_week(r)
+					break
+		get_tree().create_timer(float(args.get("shot-at", "0.5"))).timeout.connect(_shot.bind(args["shot"]))
+		return
 	if args.has("plan"):   # --plan=ROW:KEY, e.g. 2:pitch:slider, picks it as a click would
 		var parts: PackedStringArray = args["plan"].split(":", true, 1)
 		var p: Dictionary = _players()[int(parts[0])]
@@ -880,9 +956,26 @@ func _run_automation() -> void:
 				_on_plan_selected(i, p["id"], opt)
 		opt.free()
 	for i in int(args.get("weeks", "0")):
-		_on_advance()
+		_advance()
 	for i in int(args.get("skips", "0")):
-		_advance_to_next_game()
+		for k in 12:   # quiet weeks until a week with our game
+			if _advance().get("box", []).size():
+				break
+	if args.has("watch"):   # --watch [--full] [--ff] [--shot-at=SEC]: open the in-game screen
+		game_screen.force_full = args.has("full")
+		game_screen.skip_to_stop = args.has("ff")
+		game_screen.auto_decide = args.has("auto-decide")
+		if args.has("shot-at"):
+			get_tree().create_timer(float(args["shot-at"])).timeout.connect(_shot.bind(args["shot"]))
+		if args.has("auto-decide"):   # play several watched weeks end to end, then show the result
+			for i in int(args.get("weeks-watched", "3")):
+				game_screen.skip_to_stop = true
+				var r: Dictionary = await _advance_watched()
+				result_popup.show_week(r)
+			_shot(args["shot"])
+			return
+		_advance_watched()
+		return
 	if not args.has("popup"):
 		result_popup.close()
 	if args.get("view", "") == "season":
@@ -932,6 +1025,10 @@ func _run_automation() -> void:
 	if args.has("shot"):
 		for i in 8:
 			await get_tree().process_frame
-		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png(args["shot"])
-		get_tree().quit()
+		_shot(args["shot"])
+
+
+func _shot(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	get_tree().quit()

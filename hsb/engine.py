@@ -257,7 +257,8 @@ class Engine:
             days = self.training_factor(team)
             for p in team.roster:
                 d = days * player_factor(p) * self.hooks.events.training_factor(self, p) if team.is_user else days
-                if train_week(p, self._assignment(team, p), self.rng, days_factor=d) == "injury":
+                cb = w.coach_bonus if team.is_user else 1.0
+                if train_week(p, self._assignment(team, p), self.rng, days_factor=d, coach_bonus=cb) == "injury":
                     report.events.append(Event("injury", f"{p.name} 훈련 중 부상 ({p.injury_weeks}주)",
                                                team.id, p.id))
                 grow_body(p, w.week)
@@ -329,8 +330,12 @@ class Engine:
                 return self.user_approach
             return self.hooks.opponent_ai.choose_approach(defense, offense)
 
+        # The UI's in-game screen watches the user's games (set only while it is open).
+        watcher = getattr(self, "game_observer", None)
+        watch = watcher is not None and (home.is_user or away.is_user)
         g = play_game(home, away, self.rng, day=day, allow_tie=allow_tie,
-                      home_approach=approach(home, away), away_approach=approach(away, home))
+                      home_approach=approach(home, away), away_approach=approach(away, home),
+                      observer=watcher if watch else None)
         players = {p.id: p for t in (home, away) for p in t.roster}
         for lines in g.pitching.values():
             for line in lines:

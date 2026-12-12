@@ -17,6 +17,17 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "save", "slot": "1"}
     {"cmd": "load", "slot": "1"}
     {"cmd": "new", "ironman": false, "seed": null}
+    {"cmd": "advance", "live": true, "stops": true}
+                               -> plays the week with the user's games watched: replies
+                                  {"live": true, "events": [...], "decision": {...}} at each
+                                  key moment, else the normal advance reply plus "events"
+    {"cmd": "decide", "choice": "bunt"}   -> answer the pending decision, same replies
+    {"cmd": "manager_options"} -> stats and backgrounds for making the manager (origins)
+    {"cmd": "offers", "seed": null, "manager": {"name": "", "background": "pro", "points": {...}}}
+                               -> the job offers from this world's schools, and the seed used
+    {"cmd": "new", "seed": 5, "manager": {...}, "offer": 0, "school_name": "", "ironman": false}
+                               -> take over that school (without manager/offer: a plain world)
+    {"cmd": "intro"}           -> appointment scene, first squad, first goal (origins.intro)
     {"cmd": "quit"}
 
 Saves go to --saves-dir. Every advance also writes the "auto" slot (in ironman
@@ -35,9 +46,12 @@ import zlib
 
 from .calendar import CALENDAR, TOURNAMENTS
 from .engine import COACH_HOURS_PER_WEEK, Engine
+from . import origins
 from .game import GameResult
+from .live import LiveWeek
 from .player import Player
 from .saves import SaveError, list_slots, load_slot, save_slot
+from .stats import batting_line, pitching_line
 from .training import DRILLS, Assignment
 
 # Loading a save draws new luck for the future, so reloading re-rolls results
@@ -54,8 +68,13 @@ def look(p: Player) -> dict:
     Face, skin and hair follow the family, so a graduate's younger brother or son
     looks related. The client maps each id to art/<style>/<part>/<id>.png.
     """
-    fam = zlib.crc32((p.family_id or p.id).encode())
-    own = zlib.crc32(p.id.encode())
+    return look_of(p.id, p.family_id)
+
+
+def look_of(player_id: str, family_id: str) -> dict:
+    """look() for anyone with an id and a family, graduates included."""
+    fam = zlib.crc32((family_id or player_id).encode())
+    own = zlib.crc32(player_id.encode())
     return {"skin": f"{fam % 3}{fam // 3 % 3}", "hair": f"{fam // 9 % 4}{fam // 36 % 3}",
             "eyes": str(own % 4), "mouth": str(own // 4 % 3), "cap": "0"}
 
@@ -146,7 +165,7 @@ def state(engine: Engine) -> dict:
         "drills": {k: d.label for k, d in DRILLS.items()},
         "pitcher_drills": PITCHER_DRILLS, "hitter_drills": HITTER_DRILLS,
         "phase": spec.phase, "standings": standings(engine), "history": w.history,
-        "results": season_results(engine),
+        "results": season_results(engine), "first_goal": origins.goal_status(engine),
         "roster": [player_row(engine, p) for p in
                    sorted(team.roster, key=lambda p: (not p.is_pitcher, -p.grade, p.name))],
     }
@@ -166,17 +185,100 @@ def scout(engine: Engine) -> dict:
     return v
 
 
+def season_line(engine: Engine, player_id: str, is_pitcher: bool) -> str:
+    """This school year's line in a few words, for the year-end screens."""
+    t = engine.world.season_stats.get(player_id)
+    if not t:
+        return "올해 출전 기록 없음"
+    if is_pitcher and t.get("p_outs"):
+        x = pitching_line(t)
+        return f"{x['IP']:.0f}이닝 · 평균자책 {x['ERA']:.2f} · 9이닝당 삼진 {x['K9']:.1f}"
+    if t.get("ab"):
+        x = batting_line(t)
+        return f"타율 {x['AVG']:.3f} · 홈런 {x['HR']:.0f} · 출루율 {x['OBP']:.3f}".replace("0.", ".")
+    return "올해 출전 기록 없음"
+
+
+def ceremony(engine: Engine, report) -> dict | None:
+    """The user's school on draft day, at graduation, or as freshmen arrive.
+
+    Freshmen arrive when the week rolled the school year over (March).
+    Legends are tagged only with the beginner toggle, as on the scouting map.
+    """
+    w, uid = engine.world, engine.world.user_team_id
+    if w.year != report.year:
+        family = {g.family_id: g for g in w.graduates}   # later graduates win: the latest relative
+        marked = getattr(getattr(engine.hooks.scouting, "config", None), "mark_legends", False)
+        rows = []
+        for p in w.user_team.roster:
+            if p.grade != 1:
+                continue
+            g = family.get(p.family_id) if p.origin in ("sibling", "son") else None
+            rows.append({"name": p.name, "position": p.position, "throws": p.throws, "bats": p.bats,
+                         "is_pitcher": p.is_pitcher, "overall": round(p.overall(), 1), "look": look(p),
+                         "origin": p.origin, "legend": bool(marked and p.legend_id),
+                         "relative": None if g is None else {
+                             "name": g.name, "year": g.year, "kind": p.origin,
+                             "drafted": g.draft_round is not None}})
+        rows.sort(key=lambda r: (r["relative"] is None, r["origin"] != "scouted", -r["overall"]))
+        return {"kind": "freshmen", "year": w.year, "players": rows}
+    event = CALENDAR[report.week].event
+    if event == "draft":
+        seniors = [p for p in w.user_team.roster if p.grade == 3]
+        rows = []
+        for p in seniors:
+            rnd, pick = w.draft_results.get(p.id, (None, None))
+            rows.append({"name": p.name, "position": p.position, "is_pitcher": p.is_pitcher,
+                         "overall": round(p.overall(), 1), "look": look(p),
+                         "round": rnd, "pick": pick, "season": season_line(engine, p.id, p.is_pitcher)})
+        rows.sort(key=lambda r: (r["pick"] is None, r["pick"] or 0, -r["overall"]))
+        first = min(w.draft_results.items(), key=lambda kv: kv[1][1], default=None)
+        top = None
+        if first is not None:
+            p = w.player(first[0])
+            top = {"name": p.name, "school": w.team(p.school_id).name, "position": p.position}
+        return {"kind": "draft", "year": w.year, "total": len(w.draft_results), "top": top, "players": rows}
+    if event == "graduation":
+        rows = []
+        for g in w.graduates:
+            if g.school_id != uid or g.year != report.year:
+                continue
+            is_pitcher = g.position == "P"
+            rows.append({"name": g.name, "position": g.position, "overall": round(g.overall, 1),
+                         "look": look_of(g.player_id, g.family_id),
+                         "round": g.draft_round, "pick": g.draft_pick,
+                         "season": season_line(engine, g.player_id, is_pitcher)})
+        rows.sort(key=lambda r: (r["pick"] is None, r["pick"] or 0, -r["overall"]))
+        return {"kind": "graduation", "year": w.year, "players": rows}
+    return None
+
+
+def new_seed() -> int:
+    return random.SystemRandom().randrange(1, 2**31)
+
+
+def manager_from(msg: dict) -> dict:
+    m = msg.get("manager") or {}
+    return origins.make_manager(m.get("name", ""), m.get("background", ""), m.get("points", {}))
+
+
 class Session:
     """The engine being played plus how it is saved."""
 
     def __init__(self, saves_dir: str, seed: int | None = None, ironman: bool = False):
         self.saves_dir = saves_dir
+        self.live: LiveWeek | None = None   # a week being watched, paused at a decision
+        self.goal_before: str | None = None  # first-goal state before this week, for its news line
         self.new_game(seed, ironman)
 
-    def new_game(self, seed: int | None, ironman: bool) -> None:
+    def new_game(self, seed: int | None, ironman: bool, manager: dict | None = None,
+                 offer: int | None = None, school_name: str | None = None) -> None:
         if seed is None:
-            seed = random.SystemRandom().randrange(1, 2**31)
-        self.engine = Engine.new(seed=seed)
+            seed = new_seed()
+        if manager is None or offer is None:
+            self.engine = Engine.new(seed=seed)
+        else:
+            self.engine = origins.new_engine(seed, manager, offer, school_name)
         self.ironman = ironman
 
     def autosave(self) -> None:
@@ -200,9 +302,50 @@ class Session:
             engine.rng.seed(random.SystemRandom().randrange(2**62))
 
 
+def week_reply(session: Session, report) -> dict:
+    session.autosave()   # saves only happen between weeks
+    engine = session.engine
+    uid = engine.world.user_team_id
+    user_games = report.user_games(uid)
+    games = [f"{g.away_name} {g.away_runs} : {g.home_runs} {g.home_name}" for g in user_games]
+    news = [e.text for e in report.events if e.team_id in (None, uid)]
+    goal = origins.goal_status(engine)
+    if goal and goal["state"] != session.goal_before:
+        news.append(f"첫 목표 {'달성' if goal['state'] == 'done' else '실패'}: {goal['text']}")
+    tour = None
+    if report.tournament is not None:
+        t = report.tournament
+        tour = {"name": t.name, "champion": t.champion.name,
+                "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
+    return {"label": report.label, "games": games, "news": news, "tournament": tour,
+            "decisions": engine.hooks.events.view(engine)["decisions"],
+            "box": [box_score(g, uid) for g in user_games],
+            "ceremony": ceremony(engine, report),
+            "state": {**state(engine), "ironman": session.ironman}}
+
+
+def live_reply(session: Session) -> dict:
+    live = session.live
+    kind, payload = live.wait()
+    events = live.watcher.take()
+    if kind == "decision":
+        return {"live": True, "events": events, "decision": payload}
+    session.live = None
+    return {**week_reply(session, payload), "live": False, "events": events}
+
+
 def handle(session: Session, msg: dict) -> dict:
     engine = session.engine
     cmd = msg.get("cmd")
+    if session.live is not None:              # a watched game is paused at a decision
+        if cmd != "decide":
+            raise ValueError("경기 중입니다. 먼저 작전을 정하세요.")
+        session.live.answer(msg.get("choice"))
+        return live_reply(session)
+    if cmd == "advance" and msg.get("live"):
+        session.goal_before = (origins.goal_status(engine) or {}).get("state")
+        session.live = LiveWeek(engine, stops=msg.get("stops", True))
+        return live_reply(session)
     if cmd == "state":
         return {**state(engine), "ironman": session.ironman}
     if cmd == "schedule":
@@ -223,6 +366,14 @@ def handle(session: Session, msg: dict) -> dict:
     if cmd == "event_config":
         engine.set_event_options(**{k: v for k, v in msg.items() if k != "cmd"})
         return engine.hooks.events.view(engine)
+    if cmd == "manager_options":
+        return origins.manager_options()
+    if cmd == "offers":
+        seed = msg.get("seed") or new_seed()
+        manager = manager_from(msg)
+        return {"seed": seed, "manager": manager, "offers": origins.offers(seed, manager)}
+    if cmd == "intro":
+        return origins.intro(engine)
     if cmd == "saves":
         return {"slots": list_slots(session.saves_dir), "ironman": session.ironman}
     if cmd == "save":
@@ -231,7 +382,9 @@ def handle(session: Session, msg: dict) -> dict:
         session.load(str(msg["slot"]))
         return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "new":
-        session.new_game(msg.get("seed"), bool(msg.get("ironman", False)))
+        manager = manager_from(msg) if "manager" in msg else None
+        session.new_game(msg.get("seed"), bool(msg.get("ironman", False)),
+                         manager, msg.get("offer"), msg.get("school_name"))
         session.autosave()
         return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "assign":
@@ -239,21 +392,8 @@ def handle(session: Session, msg: dict) -> dict:
             msg["focus"], msg.get("intensity", "normal"), msg.get("pitch")))
         return {}
     if cmd == "advance":
-        report = engine.advance_week()
-        session.autosave()   # saves only happen between weeks
-        uid = engine.world.user_team_id
-        user_games = report.user_games(uid)
-        games = [f"{g.away_name} {g.away_runs} : {g.home_runs} {g.home_name}" for g in user_games]
-        news = [e.text for e in report.events if e.team_id in (None, uid)]
-        tour = None
-        if report.tournament is not None:
-            t = report.tournament
-            tour = {"name": t.name, "champion": t.champion.name,
-                    "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
-        return {"label": report.label, "games": games, "news": news, "tournament": tour,
-                "decisions": engine.hooks.events.view(engine)["decisions"],
-                "box": [box_score(g, uid) for g in user_games],
-                "state": {**state(engine), "ironman": session.ironman}}
+        session.goal_before = (origins.goal_status(engine) or {}).get("state")
+        return week_reply(session, engine.advance_week())
     raise ValueError(f"unknown command {cmd!r}")
 
 
