@@ -267,6 +267,7 @@ class SeasonEvents:
         self.last_big = -999
         self.last_variant: dict[str, int] = {}
         self.dismissed = False
+        self.dismiss_reason: str | None = None
         self.log: list[dict[str, Any]] = []                   # (week, event, choice) history
         self._n = 0
 
@@ -475,9 +476,19 @@ class SeasonEvents:
         for k, v in self.support.items():                 # people forget, slowly
             self.support[k] = v + 0.02 * (50 - v)
 
+    def incidents(self, year: int) -> list[tuple[str, float]]:
+        """Incidents (사건사고) of a school year with their weight in the review
+        (events.json "incident"), once per time they happened."""
+        return [(name, self.events[name]["incident"]) for (y, name), n in self.fired.items()
+                if y == year and self.events.get(name, {}).get("incident") for _ in range(n)]
+
     def _check_support(self, engine: "Engine", rng: random.Random) -> list[Event]:
+        """Support at rock bottom ends the job mid-season, but only in a year with
+        a serious incident (violence, a cover-up, money). Otherwise the principal
+        waits for the contract review (career.py)."""
         low = min(self.support, key=self.support.get)
-        if not self.dismissed and self.support[low] <= self.settings["dismissal_support"]:
+        serious = any(w >= self.settings["serious_incident"] for _, w in self.incidents(engine.world.year))
+        if not self.dismissed and serious and self.support[low] <= self.settings["dismissal_support"]:
             group = {"school": "학교", "alumni": "동문회", "parents": "학부모회"}[low]
             return _dismiss(self, engine, {"reason": f"{group} 지지 상실"}, {}, rng)
         return []
@@ -629,6 +640,7 @@ def _dismiss(st, engine, e, actors, rng):
     if st.dismissed:
         return None
     st.dismissed = True
+    st.dismiss_reason = e["reason"]
     st.pending.clear()
     ev = st.events["dismissal"]
     text = fill(st._variant("dismissal", ev["text"], rng), {**st._names(engine, actors), "reason": e["reason"]})

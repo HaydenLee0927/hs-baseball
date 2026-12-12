@@ -33,6 +33,9 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "new", "seed": 5, "manager": {...}, "offer": 0, "school_name": "", "ironman": false}
                                -> take over that school (without manager/offer: a plain world)
     {"cmd": "intro"}           -> appointment scene, first squad, first goal (origins.intro)
+    {"cmd": "career"}          -> contract, this year's review so far, past reviews, job offers
+    {"cmd": "career_choose", "offer": 0}   -> after a firing: take that school's offer
+    {"cmd": "retire"}          -> end the manager's career (only ever the user's choice)
     {"cmd": "quit"}
 
 Saves go to --saves-dir. Every advance also writes the "auto" slot (in ironman
@@ -172,6 +175,7 @@ def state(engine: Engine) -> dict:
         "pitcher_drills": PITCHER_DRILLS, "hitter_drills": HITTER_DRILLS,
         "phase": spec.phase, "standings": standings(engine), "history": w.history,
         "results": season_results(engine), "first_goal": origins.goal_status(engine),
+        "career": engine.career.view(engine),
         "roster": [player_row(engine, p) for p in
                    sorted(team.roster, key=lambda p: (not p.is_pitcher, -p.grade, p.name))],
     }
@@ -330,7 +334,10 @@ class Session:
 
 
 # Event-system news the client shows as cards, not just log lines.
-NOTICE_KINDS = {"omen", "decision", "event_result", "undrafted", "draft_withdrawn", "dismissal"}
+NOTICE_KINDS = {"omen", "decision", "event_result", "undrafted", "draft_withdrawn", "dismissal",
+                "career_warning"}
+# Career news the client shows on its own screen (review, offers, the move).
+CAREER_KINDS = ("contract_review", "career_offers", "career_move", "career_retired")
 
 
 def notices(engine: Engine, events) -> list[dict]:
@@ -349,6 +356,11 @@ def notices(engine: Engine, events) -> list[dict]:
                     "player_id": e.player_id, "choice": e.data.get("choice"),
                     "defaulted": bool(e.data.get("defaulted"))})
     return out
+
+
+def career_news(engine: Engine, events) -> list[dict]:
+    return [{"kind": e.kind, "text": e.text, **e.data} for e in events
+            if e.kind in CAREER_KINDS and e.team_id in (None, engine.world.user_team_id)]
 
 
 def club(engine: Engine) -> dict:
@@ -378,7 +390,7 @@ def week_reply(session: Session, report) -> dict:
     alerts = [e.text for e in report.events if e.team_id == uid
               and e.kind in ("transfer_open", "transfer_approach")]
     return {"label": report.label, "games": games, "news": news, "tournament": tour,
-            "transfer_alerts": alerts,
+            "transfer_alerts": alerts, "career_news": career_news(engine, report.events),
             "decisions": engine.hooks.events.view(engine)["decisions"],
             "notices": notices(engine, report.events), "club": club(engine),
             "box": [box_score(g, uid) for g in user_games],
@@ -442,6 +454,13 @@ def handle(session: Session, msg: dict) -> dict:
         return {"seed": seed, "manager": manager, "offers": origins.offers(seed, manager)}
     if cmd == "intro":
         return origins.intro(engine)
+    if cmd == "career":
+        return engine.career.view(engine)
+    if cmd in ("career_choose", "retire"):
+        news = engine.take_offer(int(msg["offer"])) if cmd == "career_choose" else engine.retire()
+        session.autosave()
+        return {"career_news": career_news(engine, news), "events": engine.hooks.events.view(engine),
+                "state": {**state(engine), "ironman": session.ironman}}
     if cmd == "saves":
         return {"slots": list_slots(session.saves_dir), "ironman": session.ironman}
     if cmd == "save":

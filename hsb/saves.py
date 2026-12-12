@@ -24,7 +24,7 @@ from typing import Callable
 
 from .engine import Engine
 
-SAVE_VERSION = 5
+SAVE_VERSION = 6
 SUFFIX = ".hsbsave"
 
 
@@ -61,9 +61,19 @@ def _v4_national_draft(engine: Engine) -> Engine:
     return engine
 
 
+def _v5_career(engine: Engine) -> Engine:
+    """v6 added the manager's career (contract, reviews, moving schools):
+    the contract starts with the save's current school year."""
+    from .career import Career
+    engine.career = Career()
+    engine.career.start(engine)
+    return engine
+
+
 # version -> function upgrading the unpickled engine to version + 1
 MIGRATIONS: dict[int, Callable[[Engine], Engine]] = {1: _v1_map_scouting, 2: _v2_season_events,
-                                                     3: _v3_transfer_market, 4: _v4_national_draft}
+                                                     3: _v3_transfer_market, 4: _v4_national_draft,
+                                                     5: _v5_career}
 
 _SLOT_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 

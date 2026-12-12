@@ -23,6 +23,7 @@ import pickle
 import random
 from dataclasses import dataclass, field
 
+from .career import Career
 from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec, is_quiet
 from .competitions import KnockoutResult, Standings, round_robin_rounds, run_knockout
 from .draft import go_to_college, run_draft
@@ -83,6 +84,8 @@ class Engine:
             self._start_year()
         if hasattr(self.hooks.scouting, "setup"):
             self.hooks.scouting.setup(self)   # map, legends' schools: fixed per save
+        self.career = Career()                         # contract, reviews, moving schools
+        self.career.start(self)
 
     @classmethod
     def new(cls, seed: int = 1, hooks: Hooks | None = None, **world_kwargs) -> "Engine":
@@ -185,7 +188,16 @@ class Engine:
 
     def choose_event(self, decision_id: str, option: str) -> list[Event]:
         """Answer an open special-event decision (see events.py). Returns the news it makes."""
-        return self.hooks.events.choose(self, decision_id, option)
+        news = self.hooks.events.choose(self, decision_id, option)
+        return news + self.career.check(self)
+
+    def take_offer(self, offer: int) -> list[Event]:
+        """Accept one of the job offers that came after a firing (career.py)."""
+        return self.career.take_offer(self, offer)
+
+    def retire(self) -> list[Event]:
+        """End the manager's career. Only ever by the user's choice."""
+        return self.career.retire(self)
 
     def set_event_options(self, **options: bool) -> None:
         """Event settings, e.g. set_event_options(bullying=False) turns the bullying event off."""
@@ -260,6 +272,7 @@ class Engine:
         w, spec = self.world, self.spec
         report = WeekReport(w.year, w.week, spec.month, spec.phase, spec.label)
 
+        report.events += self.career.start_week(self)          # offers left open: take the first
         report.events += self.hooks.events.start_week(self)   # open decisions take their default
         if hasattr(self.hooks.transfers, "start_week"):
             self.hooks.transfers.start_week(self)            # the stove league opens
@@ -303,6 +316,7 @@ class Engine:
 
         # 3. special events
         report.events += self.hooks.events.on_week(self, spec, self.rng)
+        report.events += self.career.on_week(self, spec)        # review, firing, offers
 
         # 4. recovery
         for team in w.teams:
@@ -364,6 +378,7 @@ class Engine:
                 if bl.player_id in players:
                     game_experience(players[bl.player_id], self.rng, pa=bl.pa)
         self.results.append(g)
+        self.career.note_game(self.world.user_team_id, g)
         add_game(self.world.season_stats, g)
         return g
 
@@ -427,6 +442,8 @@ class Engine:
             "champion": res.champion.id, "champion_name": res.champion.name,
             "runner_up": res.runner_up.id, "rounds": res.rounds_reached,
         })
+        if res.champion.is_user:
+            self.career.note_title(f"{self.world.year} {res.name}")
         report.events.append(Event("tournament", f"{res.name} 우승: {res.champion.name}",
                                    res.champion.id))
 

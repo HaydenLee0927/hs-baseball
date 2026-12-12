@@ -57,6 +57,7 @@ Read the files in this order. Each one starts with a docstring explaining it.
 | `hsb/engine.py` | **Start here if you build a UI.** The weekly loop and the manager's commands |
 | `hsb/hooks.py` | Extension points for systems still being designed (see below) |
 | `hsb/events.py` | Special events (특수 이벤트): triggers from team state, omens, the manager's choices and their delayed effects. All wording and numbers are in `hsb/data/events.json` |
+| `hsb/career.py` | The manager's career: contract, yearly review (재계약 평가), firing, job offers and moving schools |
 | `hsb/transfers.py` | The fall transfer market (스토브리그): players' wish to move, powerhouses calling, the manager's talks and promises, the 6-month ban |
 | `hsb/draft.py` | The national fall draft: 110 picks (high school, college, early, returnees) and the college route for undrafted graduates |
 | `hsb/stats.py` | Season totals and league rates |
@@ -130,7 +131,8 @@ and `pull_tendency` (spray hitters can raise contact further, pull hitters power
    same 10-hour coach budget, so they lower your training that week.
 2. The calendar event: weekend league round, national tournament, draft,
    transfer window, recruit commitments, or graduation.
-3. Special events hook (open decisions from last week take their default first).
+3. Special events hook (open decisions from last week take their default first),
+   then the manager's career (`hsb/career.py`): the contract review, a firing, job offers.
 4. Weekly recovery.
 5. Date moves forward. After week 51: reputation update, pro seasons for drafted
    graduates, everyone moves up a grade, freshmen arrive.
@@ -217,9 +219,11 @@ him about 5 times in 6; a promise that fits his values keeps him.
   next week, the event's `default` is taken. At most one big event per 4 weeks.
 - Choices come back later: covering up bullying leaves a weekly exposure risk and a
   60% chance it comes out when he is drafted (pick withdrawn, school support
-  collapses). Taking off-book money can end in an audit and instant dismissal. Any
-  support group at 10 or below also dismisses the manager (`dismissed` in the view;
-  moving to another school is not built yet).
+  collapses). Taking off-book money can end in an audit and instant dismissal. A
+  support group at 10 or below dismisses the manager mid-season only in a year with
+  a serious incident (`incident` >= `serious_incident` in events.json: the cover-up
+  coming out, the audit, the favoritism scandal); otherwise the principal only warns
+  (school support 25 or below) and it counts at the contract review (see below).
 - `engine.set_event_options(bullying=False)` (bridge: `event_config`) turns the
   bullying event off.
 - All text, thresholds and effects are data. Each option's `effects` is a list of
@@ -233,6 +237,30 @@ bullying about once every two years; donors, overseas offers and draft dilemmas
 only show up for strong schools).
 
 `hsb/legends.py` has three invented example legend seeds only to exercise the hook.
+
+## The manager's career (재계약 평가 · 해임 · 이직)
+
+`hsb/career.py` (`engine.career`), from the design confirmed on Dec 12:
+
+- The manager is on a 1-3 year contract. The first one comes with the job offer
+  (powerhouse 1 year, steady/fallen 2, new/rural 3); later offers give strong schools
+  1 year, middling 2, weak 3.
+- Week 50 is the review (재계약 평가). The score out of 100: results against what the
+  school expects (40; the expectation is half its name, half its squad's national
+  rank, so a fallen powerhouse with a thin roster is not held to its old standard),
+  graduates drafted or going to college (15), incidents (15, minus each incident's
+  weight from events.json), and support of school, alumni and parents (30). In the
+  contract's last year the principal renews if the contract's average is 60 or more
+  (3 years at 80+, 2 at 70+, else 1).
+- Firing during the season only follows a serious incident (events.py). A refused
+  renewal or a firing brings 2-3 job offers (2, and weaker schools, after a scandal)
+  around what the manager's record is worth. `engine.take_offer(i)` moves him: the
+  new school becomes the user's team, the old one goes back to an AI coach, plans,
+  promises and watched players stay behind, scouting knowledge comes along, the club
+  (discipline, support) starts fresh. Unanswered for a week, the first offer is taken.
+  It is never game over; `engine.retire()` ends the career only when the user asks.
+- `python -m hsb.batch careers` runs managers who leave everything on auto: mean
+  review 63 (sd 8), a third of years under 60, renewed about 2 times in 3.
 
 ## Training formula test
 
@@ -282,9 +310,10 @@ fixed plan, so AI schools train worse than a careful human.
 
 ## League numbers right now
 
-3 worlds, spring and summer: AVG .276, K% 17.8%, BB% 9.9%, HR/game 0.44,
-SB/game 0.9 (67% success), errors/game 1.5 (both teams), runs/game (both teams)
-10.4, called games 27%. These are rough targets that still need checking
+8 worlds, spring and summer (after re-measuring `CENTRE` for the 102-school
+world and setting the single rate to .166): AVG .273, K% 17.5%, BB% 10.4%,
+HR/game 0.44, SB/game 1.0 (71% success), errors/game 1.4 (both teams), runs/game
+(both teams) 10.6, called games 31%. These are rough targets that still need checking
 against real Korean high-school stats.
 
 ## Rules status (`hsb/rules.py`)
