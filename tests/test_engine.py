@@ -254,3 +254,17 @@ def test_auto_advance_stops_before_events():
     assert reports
     assert all(CALENDAR[r.week].event is None for r in reports)
     assert CALENDAR[eng.world.week].event is not None or reports[-1].events
+
+
+def test_arm_slots_split_and_side_arms_have_bigger_platoon():
+    from hsb.atbat import PAContext, outcome_weights
+    rng = random.Random(4)
+    slots = Counter(generate_player(rng, position="P").arm_slot for _ in range(2000))
+    assert slots["three_quarter"] > slots["over"] > slots["side"] > slots["under"] > 0
+    p = generate_player(random.Random(1), position="P")
+    same, other = generate_player(random.Random(2), position="CF"), generate_player(random.Random(3), position="CF")
+    same.bats, other.bats = p.throws, "L" if p.throws == "R" else "R"
+    def gap(slot):
+        p.arm_slot = slot
+        return outcome_weights(p, same, PAContext())["K"] - outcome_weights(p, other, PAContext())["K"]
+    assert gap("side") > gap("over")

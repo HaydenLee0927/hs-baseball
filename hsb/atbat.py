@@ -38,6 +38,10 @@ APPROACHES: dict[str, dict[str, float]] = {
 }
 
 
+# How strongly the platoon split applies for each arm slot.
+PLATOON_BY_SLOT = {"over": 1.0, "three_quarter": 1.0, "side": 2.0, "under": 2.5}
+
+
 @dataclass
 class PAContext:
     """Everything about the moment that is not the two players."""
@@ -63,6 +67,7 @@ def outcome_weights(pitcher: Player, batter: Player, ctx: PAContext) -> dict[str
     pow_adj = (batter.power - c["power"]) * 0.022 - (weak - c["weak"]) * 0.015
     # Platoon: same-side matchups favor the pitcher a little.
     platoon = 0.01 if pitcher.throws == batter.bats else -0.005
+    platoon *= PLATOON_BY_SLOT[pitcher.arm_slot]
 
     w = {
         "K": max(0.03, BASE["K"] + k_adj + platoon),

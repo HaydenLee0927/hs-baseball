@@ -45,6 +45,7 @@ class GraduateRecord:
     family_id: str
     constitution: Constitution
     legend_id: str | None = None
+    arm_slot: str = "three_quarter"
     draft_round: int | None = None
     draft_pick: int | None = None
     pro_seasons: list[dict[str, Any]] = field(default_factory=list)

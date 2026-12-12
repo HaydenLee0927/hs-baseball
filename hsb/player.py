@@ -17,6 +17,12 @@ SUPINATION_PITCHES = ("slider", "curve", "cutter")       # 외회전형이 잘 �
 PRONATION_PITCHES = ("sinker", "changeup", "splitter")   # 내회전형이 잘 익힘
 ALL_PITCHES = SUPINATION_PITCHES + PRONATION_PITCHES
 
+# Arm slot (투구폼). Assumed split for high-school pitchers: mostly three-quarter
+# and over-the-top, few sidearm and submarine. Side and under arms are tougher
+# on same-side hitters and easier for opposite-side hitters (see atbat.py).
+ARM_SLOTS = ("over", "three_quarter", "side", "under")
+ARM_SLOT_WEIGHTS = (25, 60, 10, 5)
+
 POSITIONS = ("P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF")
 
 # Ratings that live on the 1-99 scale (velocity is km/h and handled apart).
@@ -77,6 +83,7 @@ class Player:
     # identity and story hooks
     family_id: str = ""         # shared by siblings and father/son (alumni return)
     legend_id: str | None = None
+    arm_slot: str = "three_quarter"   # one of ARM_SLOTS
     origin: str = "random"      # random / legend / sibling / son / transfer
     school_id: str = ""
     joined_week: int = 0        # absolute week index when he joined this school
@@ -241,6 +248,7 @@ def generate_player(rng: random.Random, grade: int = 1, position: str | None = N
                bats="L" if rng.random() < 0.3 else "R",
                con=con, height_cm=height, weight_kg=weight)
     p.family_id = new_id(rng, "f")
+    p.arm_slot = rng.choices(ARM_SLOTS, weights=ARM_SLOT_WEIGHTS)[0]
 
     p.velocity = min(p.velocity_cap() - rng.uniform(4, 12), 118 + 18 * pot + rng.gauss(0, 3))
     p.stuff = 18 + 22 * pot + rng.gauss(0, 5)

@@ -340,7 +340,8 @@ class Engine:
                 w.graduates.append(GraduateRecord(
                     player_id=p.id, name=p.name, school_id=team.id, year=w.year,
                     position=p.position, overall=p.overall(), family_id=p.family_id,
-                    constitution=p.con, legend_id=p.legend_id, draft_round=rnd, draft_pick=pick))
+                    constitution=p.con, legend_id=p.legend_id, arm_slot=p.arm_slot,
+                    draft_round=rnd, draft_pick=pick))
                 self.user_plan.pop(p.id, None)
             if team.is_user:
                 report.events.append(Event("graduation", f"3학년 {len(leaving)}명 졸업", team.id))
