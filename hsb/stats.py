@@ -6,7 +6,7 @@ from typing import Iterable
 
 from .game import GameResult
 
-BAT_KEYS = ("pa", "ab", "h", "d2", "d3", "hr", "bb", "hbp", "k", "r", "rbi")
+BAT_KEYS = ("pa", "ab", "h", "d2", "d3", "hr", "bb", "hbp", "k", "r", "rbi", "sb", "cs", "roe")
 PIT_KEYS = ("outs", "hits", "runs", "bb", "k", "hr", "pitches")
 
 
@@ -57,6 +57,7 @@ def league_totals(games: Iterable[GameResult]) -> dict[str, float]:
         n_games += 1
         tot["runs"] += g.home_runs + g.away_runs
         tot["called"] += g.called
+        tot["errors"] += sum(g.errors.values())
         for lines in g.batting.values():
             for bl in lines:
                 for k in BAT_KEYS:
@@ -67,6 +68,9 @@ def league_totals(games: Iterable[GameResult]) -> dict[str, float]:
         "AVG": tot["h"] / ab,
         "K%": tot["k"] / pa,
         "BB%": tot["bb"] / pa,
+        "SB/G": tot["sb"] / max(1, n_games),
+        "SB%": tot["sb"] / max(1, tot["sb"] + tot["cs"]),
+        "E/G (both)": tot["errors"] / max(1, n_games),
         "HR/G": tot["hr"] / max(1, n_games),
         "R/G (both)": tot["runs"] / max(1, n_games),
         "called%": tot["called"] / max(1, n_games),
