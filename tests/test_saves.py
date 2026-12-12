@@ -1,0 +1,75 @@
+import json
+
+import pytest
+
+from hsb import saves
+from hsb.bridge import Session, handle, state
+
+
+def advance(s, n=1):
+    return [handle(s, {"cmd": "advance"}) for _ in range(n)]
+
+
+def test_save_and_load_round_trip(tmp_path):
+    s = Session(str(tmp_path), seed=5)
+    advance(s, 3)
+    before = json.loads(json.dumps(state(s.engine)))   # state shares lists with the engine
+    handle(s, {"cmd": "save", "slot": "1"})
+    advance(s, 2)
+    handle(s, {"cmd": "load", "slot": "1"})
+    assert json.loads(json.dumps(state(s.engine))) == before
+    slots = handle(s, {"cmd": "saves"})["slots"]
+    assert slots["1"]["week"] == before["week"] and slots["1"]["school"] == before["school"]
+    assert "auto" in slots                      # every advance writes the autosave
+
+
+def test_reload_rerolls_the_future_but_ironman_does_not(tmp_path):
+    def outcomes(ironman):
+        s = Session(str(tmp_path), seed=9)
+        saves.save_slot(tmp_path, "x", s.engine, {"ironman": ironman})
+        runs = set()
+        for _ in range(3):
+            s.ironman = False                      # let the test reload the same point
+            handle(s, {"cmd": "load", "slot": "x"})
+            runs.add(json.dumps([r["games"] for r in advance(s, 4)]))
+        return runs
+    assert len(outcomes(ironman=False)) > 1
+    assert len(outcomes(ironman=True)) == 1
+
+
+def test_ironman_refuses_manual_save_and_other_slots(tmp_path):
+    s = Session(str(tmp_path), seed=2)
+    handle(s, {"cmd": "save", "slot": "1"})
+    handle(s, {"cmd": "new", "ironman": True})
+    with pytest.raises(saves.SaveError):
+        handle(s, {"cmd": "save", "slot": "2"})
+    with pytest.raises(saves.SaveError):
+        handle(s, {"cmd": "load", "slot": "1"})
+
+
+def test_corrupt_save_falls_back_to_backup(tmp_path):
+    s = Session(str(tmp_path), seed=3)
+    handle(s, {"cmd": "save", "slot": "1"})          # first save
+    good = json.loads(json.dumps(state(s.engine)))
+    advance(s)
+    handle(s, {"cmd": "save", "slot": "1"})          # second save; first becomes .bak
+    path = tmp_path / "1.hsbsave"
+    path.write_bytes(path.read_bytes()[:200])        # simulate a crash mid-write
+    handle(s, {"cmd": "load", "slot": "1"})
+    assert json.loads(json.dumps(state(s.engine))) == good
+
+
+def test_newer_save_version_is_refused(tmp_path, monkeypatch):
+    s = Session(str(tmp_path), seed=4)
+    monkeypatch.setattr(saves, "SAVE_VERSION", 99)
+    handle(s, {"cmd": "save", "slot": "1"})
+    monkeypatch.setattr(saves, "SAVE_VERSION", 1)
+    with pytest.raises(saves.SaveError, match="새로운 버전"):
+        handle(s, {"cmd": "load", "slot": "1"})
+
+
+def test_bad_slot_names_are_refused(tmp_path):
+    s = Session(str(tmp_path), seed=1)
+    for bad in ("../x", "auto", ""):
+        with pytest.raises(saves.SaveError):
+            handle(s, {"cmd": "save", "slot": bad})
