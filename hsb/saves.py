@@ -1,0 +1,134 @@
+"""Save slots: Pro Spirits-style save points the player can save to and load from.
+
+File layout (one file per slot, `<slot>.hsbsave`):
+    line 1   JSON header: {"format": "hsb-save", "version": N, "meta": {...}}
+    rest     pickled Engine (world + RNG state)
+
+The header is plain JSON so the slot list can be shown without unpickling a
+whole world. Writes are crash-safe: temp file + fsync, the previous save is
+kept as `.bak`, then the temp file replaces the slot atomically.
+
+Pickle ties a save to the engine's class layout. SAVE_VERSION must go up when
+a change to the engine breaks old saves; add a step to MIGRATIONS if they can
+be upgraded, otherwise load_slot refuses them with a clear error.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+import pickle
+import re
+from pathlib import Path
+from typing import Callable
+
+from .engine import Engine
+
+SAVE_VERSION = 2
+SUFFIX = ".hsbsave"
+
+
+def _v1_map_scouting(engine: Engine) -> Engine:
+    """v2 added map scouting: give a v1 save a fresh MapScouting (map and
+    legends seeded from the world, as for a new save)."""
+    from .hooks import LegendSeedSource
+    from .scouting import MapScouting
+    sc = MapScouting()
+    engine.hooks.scouting = sc
+    engine.hooks.recruits = [sc] + [r for r in engine.hooks.recruits if not isinstance(r, LegendSeedSource)]
+    sc.setup(engine)
+    return engine
+
+
+# version -> function upgrading the unpickled engine to version + 1
+MIGRATIONS: dict[int, Callable[[Engine], Engine]] = {1: _v1_map_scouting}
+
+_SLOT_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
+
+
+class SaveError(Exception):
+    """A save could not be written or read. The message is shown to the player."""
+
+
+def _path(folder: str | os.PathLike, slot: str) -> Path:
+    if not _SLOT_RE.match(slot):
+        raise SaveError(f"잘못된 슬롯 이름: {slot!r}")
+    return Path(folder) / f"{slot}{SUFFIX}"
+
+
+def describe(engine: Engine, extra: dict | None = None) -> dict:
+    """What the slot list shows for a save."""
+    w, spec = engine.world, engine.spec
+    return {"school": w.user_team.name, "year": w.year, "week": w.week, "month": spec.month,
+            "label": spec.label, "seed": w.seed,
+            "saved_at": _dt.datetime.now().isoformat(timespec="seconds"), **(extra or {})}
+
+
+def save_slot(folder: str | os.PathLike, slot: str, engine: Engine, extra: dict | None = None) -> dict:
+    path = _path(folder, slot)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    meta = describe(engine, extra)
+    header = json.dumps({"format": "hsb-save", "version": SAVE_VERSION, "meta": meta},
+                        ensure_ascii=False)
+    tmp = path.with_suffix(SUFFIX + ".tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(header.encode("utf-8") + b"\n")
+            pickle.dump(engine, f, protocol=pickle.HIGHEST_PROTOCOL)
+            f.flush()
+            os.fsync(f.fileno())
+        if path.exists():
+            os.replace(path, path.with_suffix(SUFFIX + ".bak"))
+        os.replace(tmp, path)
+    except OSError as e:
+        raise SaveError(f"저장하지 못했습니다: {e}") from e
+    return meta
+
+
+def _read_header(f) -> dict:
+    head = json.loads(f.readline().decode("utf-8"))
+    if head.get("format") != "hsb-save":
+        raise ValueError("not a save file")
+    return head
+
+
+def load_slot(folder: str | os.PathLike, slot: str) -> tuple[Engine, dict]:
+    path = _path(folder, slot)
+    errors = []
+    for p in (path, path.with_suffix(SUFFIX + ".bak")):   # .bak covers a crash mid-save
+        if not p.exists():
+            continue
+        try:
+            with open(p, "rb") as f:
+                head = _read_header(f)
+                v = int(head["version"])
+                if v > SAVE_VERSION:
+                    raise SaveError("더 새로운 버전의 게임에서 만든 저장입니다.")
+                engine = pickle.load(f)
+            while v < SAVE_VERSION:
+                if v not in MIGRATIONS:
+                    raise SaveError(f"이전 버전(v{v}) 저장은 이 버전에서 불러올 수 없습니다.")
+                engine = MIGRATIONS[v](engine)
+                v += 1
+            return engine, head["meta"]
+        except SaveError:
+            raise
+        except Exception as e:   # truncated or corrupt: try the backup next
+            errors.append(f"{p.name}: {type(e).__name__}")
+    raise SaveError("불러올 저장이 없습니다." if not errors else "저장 파일이 손상되었습니다 (" + ", ".join(errors) + ")")
+
+
+def list_slots(folder: str | os.PathLike) -> dict[str, dict]:
+    """slot -> header meta, for every readable slot in the folder."""
+    out = {}
+    folder = Path(folder)
+    if not folder.is_dir():
+        return out
+    for p in sorted(folder.glob(f"*{SUFFIX}")):
+        try:
+            with open(p, "rb") as f:
+                head = _read_header(f)
+            out[p.name[: -len(SUFFIX)]] = {**head["meta"], "version": head["version"]}
+        except Exception:
+            out[p.name[: -len(SUFFIX)]] = {"broken": True}
+    return out

@@ -177,3 +177,19 @@ def test_bridge_scout_commands():
     assert planned["hours"]["planned"] == 1 and planned["actions"] == [{"kind": "network"}]
     assert not over["ok"]
     assert sum(p["legend"] for p in marked["prospects"]) == 3
+
+
+def test_v1_save_migrates_to_map_scouting(tmp_path):
+    import pickle
+    from hsb import saves
+    from hsb.hooks import Hooks, LegendSeedSource, RangeScouting
+    from hsb.engine import Engine
+    old = Engine.new(seed=3, hooks=Hooks(recruits=[LegendSeedSource([])], scouting=RangeScouting()))
+    saves.save_slot(str(tmp_path), "1", old, {})
+    path = next(tmp_path.glob("1*"))
+    head, _, body = path.read_bytes().partition(b"\n")
+    path.write_bytes(head.replace(b'"version": 2', b'"version": 1') + b"\n" + body)
+    eng, _ = saves.load_slot(str(tmp_path), "1")
+    assert eng.hooks.scouting.ready and eng.hooks.recruits[0] is eng.hooks.scouting
+    eng.set_scout_actions([{"kind": "network"}])
+    eng.advance_week()

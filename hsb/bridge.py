@@ -10,7 +10,14 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "scout"}           -> map scouting screen data (scouting.MapScouting.view)
     {"cmd": "scout_plan", "actions": [{"kind": "school", "id": "m03"}, ...]}  -> this week's trips
     {"cmd": "scout_config", "mark_legends": true}   -> beginner toggle, cap display
+    {"cmd": "saves"}           -> every save slot and what is in it
+    {"cmd": "save", "slot": "1"}
+    {"cmd": "load", "slot": "1"}
+    {"cmd": "new", "ironman": false, "seed": null}
     {"cmd": "quit"}
+
+Saves go to --saves-dir. Every advance also writes the "auto" slot (in ironman
+mode the single "ironman" slot, and manual save/load is refused).
 
 Every reply is {"ok": true, ...} or {"ok": false, "error": "..."}.
 Nothing else is ever printed to stdout, so the client can parse every line.
@@ -19,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 import zlib
 
@@ -26,7 +34,12 @@ from .calendar import CALENDAR, TOURNAMENTS
 from .engine import COACH_HOURS_PER_WEEK, Engine
 from .game import GameResult
 from .player import Player
+from .saves import SaveError, list_slots, load_slot, save_slot
 from .training import DRILLS, Assignment
+
+# Loading a save draws new luck for the future, so reloading re-rolls results
+# (Pro Spirits style). Legend placement is already fixed when the world is made.
+RESEED_ON_LOAD = True
 
 PITCHER_DRILLS = ("velocity", "stuff", "control", "stamina", "pitch", "strength", "rest")
 HITTER_DRILLS = ("contact", "power", "eye", "speed", "fielding", "strength", "rest")
@@ -109,6 +122,19 @@ def box_score(g: GameResult, uid: str) -> dict:
     }
 
 
+def season_results(engine: Engine) -> dict:
+    """This school year's results for the user team, by week (survives save/load)."""
+    w, uid = engine.world, engine.world.user_team_id
+    first_day = (w.year - w.start_year) * len(CALENDAR) * 7
+    out: dict[str, list] = {}
+    for g in engine.results:
+        if uid in (g.home_id, g.away_id):
+            b = box_score(g, uid)
+            out.setdefault(str((g.day - first_day) // 7), []).append(
+                {k: b[k] for k in ("result", "us", "them", "opponent")})
+    return out
+
+
 def state(engine: Engine) -> dict:
     w, spec, team = engine.world, engine.spec, engine.world.user_team
     return {
@@ -117,6 +143,7 @@ def state(engine: Engine) -> dict:
         "drills": {k: d.label for k, d in DRILLS.items()},
         "pitcher_drills": PITCHER_DRILLS, "hitter_drills": HITTER_DRILLS,
         "phase": spec.phase, "standings": standings(engine), "history": w.history,
+        "results": season_results(engine),
         "roster": [player_row(engine, p) for p in
                    sorted(team.roster, key=lambda p: (not p.is_pitcher, -p.grade, p.name))],
     }
@@ -136,10 +163,45 @@ def scout(engine: Engine) -> dict:
     return v
 
 
-def handle(engine: Engine, msg: dict) -> dict:
+class Session:
+    """The engine being played plus how it is saved."""
+
+    def __init__(self, saves_dir: str, seed: int | None = None, ironman: bool = False):
+        self.saves_dir = saves_dir
+        self.new_game(seed, ironman)
+
+    def new_game(self, seed: int | None, ironman: bool) -> None:
+        if seed is None:
+            seed = random.SystemRandom().randrange(1, 2**31)
+        self.engine = Engine.new(seed=seed)
+        self.ironman = ironman
+
+    def autosave(self) -> None:
+        if self.saves_dir:
+            slot = "ironman" if self.ironman else "auto"
+            save_slot(self.saves_dir, slot, self.engine, {"ironman": self.ironman})
+
+    def save(self, slot: str) -> dict:
+        if self.ironman:
+            raise SaveError("아이언맨 모드에서는 직접 저장할 수 없습니다.")
+        if slot in ("auto", "ironman"):
+            raise SaveError("자동 저장 칸에는 직접 저장할 수 없습니다.")
+        return save_slot(self.saves_dir, slot, self.engine, {"ironman": False})
+
+    def load(self, slot: str) -> None:
+        if self.ironman and slot != "ironman":
+            raise SaveError("아이언맨 모드에서는 다른 저장을 불러올 수 없습니다.")
+        engine, meta = load_slot(self.saves_dir, slot)
+        self.engine, self.ironman = engine, bool(meta.get("ironman"))
+        if RESEED_ON_LOAD and not self.ironman:
+            engine.rng.seed(random.SystemRandom().randrange(2**62))
+
+
+def handle(session: Session, msg: dict) -> dict:
+    engine = session.engine
     cmd = msg.get("cmd")
     if cmd == "state":
-        return state(engine)
+        return {**state(engine), "ironman": session.ironman}
     if cmd == "schedule":
         return {"weeks": schedule(), "tournaments": {k: v["name"] for k, v in TOURNAMENTS.items()}}
     if cmd == "scout":
@@ -150,12 +212,24 @@ def handle(engine: Engine, msg: dict) -> dict:
     if cmd == "scout_config":
         engine.hooks.scouting.set_config(**{k: v for k, v in msg.items() if k != "cmd"})
         return scout(engine)
+    if cmd == "saves":
+        return {"slots": list_slots(session.saves_dir), "ironman": session.ironman}
+    if cmd == "save":
+        return {"meta": session.save(str(msg["slot"]))}
+    if cmd == "load":
+        session.load(str(msg["slot"]))
+        return {"state": {**state(session.engine), "ironman": session.ironman}}
+    if cmd == "new":
+        session.new_game(msg.get("seed"), bool(msg.get("ironman", False)))
+        session.autosave()
+        return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "assign":
         engine.set_assignment(msg["player_id"], Assignment(
             msg["focus"], msg.get("intensity", "normal"), msg.get("pitch")))
         return {}
     if cmd == "advance":
         report = engine.advance_week()
+        session.autosave()   # saves only happen between weeks
         uid = engine.world.user_team_id
         user_games = report.user_games(uid)
         games = [f"{g.away_name} {g.away_runs} : {g.home_runs} {g.home_name}" for g in user_games]
@@ -166,18 +240,21 @@ def handle(engine: Engine, msg: dict) -> dict:
             tour = {"name": t.name, "champion": t.champion.name,
                     "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
         return {"label": report.label, "games": games, "news": news, "tournament": tour,
-                "box": [box_score(g, uid) for g in user_games], "state": state(engine)}
+                "box": [box_score(g, uid) for g in user_games],
+                "state": {**state(engine), "ironman": session.ironman}}
     raise ValueError(f"unknown command {cmd!r}")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--seed", type=int, default=None, help="world seed (default: random)")
+    ap.add_argument("--saves-dir", default="", help="folder for save slots (default: no saving)")
+    args = ap.parse_args()
     # Pipes use the locale encoding by default (cp949 on Korean Windows); the
     # client always speaks UTF-8.
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
-    engine = Engine.new(seed=ap.parse_args().seed)
+    session = Session(args.saves_dir, args.seed)
     out = sys.stdout
     for line in sys.stdin:
         if not line.strip():
@@ -186,7 +263,9 @@ def main() -> None:
             msg = json.loads(line)
             if msg.get("cmd") == "quit":
                 break
-            reply = {"ok": True, **handle(engine, msg)}
+            reply = {"ok": True, **handle(session, msg)}
+        except SaveError as e:   # already worded for the player
+            reply = {"ok": False, "error": str(e)}
         except Exception as e:  # report every failure to the client, keep running
             reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         out.write(json.dumps(reply, ensure_ascii=False) + "\n")
