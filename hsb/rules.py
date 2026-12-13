@@ -51,12 +51,9 @@ MERCY_RULES: tuple[tuple[int, int], ...] = (
 
 # ---------------------------------------------------------------- transfers
 # From the design report: a transfer without a special reason sits out
-# 6 months. Transfers to a school with fewer than 30 registered players
-# (or a newly founded team) are not restricted.
-# Still the rule in fall 2026 (오마이스타 2026-11-17). Rosters follow the real
-# spread (team.class_size), so the real line works as is.
+# 6 months. The old exception for schools under 30 players is gone (Hayden
+# checked, Dec 13), so every transfer sits out.
 TRANSFER_BAN_WEEKS = 26
-SMALL_ROSTER_EXCEPTION = 30
 
 # ---------------------------------------------------------------- school
 GRADES = (1, 2, 3)
