@@ -168,6 +168,7 @@ class MapScouting:
 
     def __init__(self, seeds: list[LegendSeed] | None = None, config: ScoutConfig | None = None):
         self.seeds = list(LEGEND_SEEDS if seeds is None else seeds)
+        self.default_seeds = seeds is None             # top up from LEGEND_SEEDS on load
         self.config = config or ScoutConfig()
         self.ready = False
         self.schools: list[MiddleSchool] = []
@@ -207,11 +208,14 @@ class MapScouting:
         self._make_class(engine, w.year + 1)
         self.ready = True
 
-    def _roll_arrivals(self, first_class: int) -> None:
+    def _roll_arrivals(self, first_class: int, seeds: list[LegendSeed] | None = None,
+                       rng: random.Random | None = None) -> None:
         """Pick each legend's enrollment year inside his window, so that every
         class gets about the same number (elites spread one per class)."""
+        seeds = self.seeds if seeds is None else seeds
+        rng = rng or self.rng
         for elite in (True, False):
-            group = [s for s in self.seeds if s.elite == elite]
+            group = [s for s in seeds if s.elite == elite]
             per_class = max(1, round(len(group) / max(1, len({s.first_year_offset for s in group}))))
             left = list(group)
             year = 0
@@ -220,7 +224,7 @@ class MapScouting:
                 fits = [s for s in left if s.first_year_offset <= year]
                 must = [s for s in fits if s.first_year_offset + s.window - 1 <= year]
                 rest = [s for s in fits if s not in must]
-                self.rng.shuffle(rest)
+                rng.shuffle(rest)
                 for s in (must + rest)[:max(per_class, len(must))]:
                     self.arrival[s.legend_id] = first_class + year
                     left.remove(s)
@@ -238,7 +242,27 @@ class MapScouting:
                     f"t{year}-{r_i}{t_i}", f"{city} 중학야구 {'춘계' if week < 14 else '추계' if week > 24 else '하계'}대회",
                     region, city, week + r_i, playing))
 
+    def _add_new_legends(self, engine: "Engine", enroll_year: int) -> None:
+        """A save made with a shorter legend list gets the legends added since,
+        placed by the same rules with their own world-seeded RNG. A save
+        already past a new legend's window gets him in a later class."""
+        if not getattr(self, "default_seeds", True):
+            return
+        have = {s.legend_id for s in self.seeds}
+        new = [s for s in LEGEND_SEEDS if s.legend_id not in have]
+        if not new:
+            return
+        rng = random.Random(f"legends:{engine.world.seed}:{len(have)}")
+        self.seeds += new
+        self._roll_arrivals(engine.world.start_year + 1, new, rng)
+        late = enroll_year - min(self.arrival[s.legend_id] for s in new)
+        for s in new:
+            self.arrival[s.legend_id] += max(0, late)
+            pool = [m for m in self.schools if m.region == s.region] or self.schools
+            self.legend_school[s.legend_id] = rng.choice(pool).id
+
     def _make_class(self, engine: "Engine", enroll_year: int) -> None:
+        self._add_new_legends(engine, enroll_year)
         rng = self.rng
         by_id = {m.id: m for m in self.schools}
         out: list[Prospect] = []
@@ -249,6 +273,8 @@ class MapScouting:
             con = Constitution(**{**base.__dict__, **s.con})
             p = generate_player(rng, position=s.position, con=con, name=s.name)
             p.throws, p.bats, p.legend_id = s.throws, s.bats, s.legend_id
+            if p.is_pitcher and s.arm_slot:
+                p.arm_slot = s.arm_slot
             ms = by_id[self.legend_school[s.legend_id]]
             out.append(Prospect(p, ms.id, ms.region, ms.city, enroll_year, s.values,
                                 legend_id=s.legend_id, elite=s.elite))

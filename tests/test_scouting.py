@@ -193,3 +193,32 @@ def test_v1_save_migrates_to_map_scouting(tmp_path):
     assert eng.hooks.scouting.ready and eng.hooks.recruits[0] is eng.hooks.scouting
     eng.set_scout_actions([{"kind": "network"}])
     eng.advance_week()
+
+
+def test_legends_last_a_long_career():
+    from hsb.legends import LEGEND_SEEDS
+    from hsb.player import ARM_SLOTS, POSITIONS
+    assert len({s.legend_id for s in LEGEND_SEEDS}) == len(LEGEND_SEEDS)
+    assert len({s.name for s in LEGEND_SEEDS}) == len(LEGEND_SEEDS)
+    assert all(s.position in POSITIONS and s.arm_slot in (None, *ARM_SLOTS) for s in LEGEND_SEEDS)
+    sc = _engine(1).hooks.scouting
+    assert len(set(sc.arrival.values())) >= 20
+
+
+def test_old_save_gets_the_newer_legends():
+    from hsb.legends import LEGEND_SEEDS
+    eng = _engine(2)
+    sc = eng.hooks.scouting
+    old = {s.legend_id for s in LEGEND_SEEDS[:15]}
+    before = {k: v for k, v in sc.arrival.items() if k in old}
+    # What a save from the 15-legend list looked like.
+    sc.seeds = [s for s in sc.seeds if s.legend_id in old]
+    sc.arrival = dict(before)
+    sc.legend_school = {k: v for k, v in sc.legend_school.items() if k in old}
+    del sc.default_seeds
+    sc._make_class(eng, eng.world.year + 3)
+    assert len(sc.seeds) == len(LEGEND_SEEDS)
+    assert {k: sc.arrival[k] for k in old} == before
+    new_years = [sc.arrival[s.legend_id] for s in sc.seeds if s.legend_id not in old]
+    assert min(new_years) > max(before.values())
+    assert set(Counter(new_years).values()) == {3}
