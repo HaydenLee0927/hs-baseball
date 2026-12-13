@@ -66,6 +66,7 @@ func open() -> void:
 	view = reply["coaches"]
 	_render()
 	show()
+	m.tutorial.tip("coach", true)
 
 
 func _render() -> void:

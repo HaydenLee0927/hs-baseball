@@ -4,6 +4,7 @@ extends Control
 
 var m   # main.gd
 var bullying: Button
+var tips: Button
 
 
 func build(main) -> void:
@@ -42,6 +43,22 @@ func build(main) -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size.x = 500
 	body.add_child(note)
+	body.add_child(m._label("도움말", 14, m.MUTED, m.bold_font))
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 8)
+	body.add_child(trow)
+	var tname: Label = m._label("첫 플레이 팁", 16, m.INK, m.bold_font)
+	tname.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trow.add_child(tname)
+	trow.add_child(m._button("다시 보기", m.SEL, m.INK, _on_replay))
+	tips = m._toggle("켜짐", func(): pass)
+	tips.custom_minimum_size.x = 84
+	tips.toggled.connect(_on_tips)
+	trow.add_child(tips)
+	var tnote: Label = m._label("각 화면을 처음 열 때 짧은 안내가 한 번씩 나옵니다. 본 팁은 이 컴퓨터에 기억됩니다. 다시 보기는 처음부터 다시 보여 줍니다.", 13, m.MUTED)
+	tnote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tnote.custom_minimum_size.x = 500
+	body.add_child(tnote)
 	v.add_child(m._rule())
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_END
@@ -59,7 +76,21 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 func open() -> void:
 	bullying.set_pressed_no_signal(m.club.get("options", {}).get("bullying", true))
 	bullying.text = "켜짐" if bullying.button_pressed else "꺼짐"
+	tips.set_pressed_no_signal(m.tutorial.enabled)
+	tips.text = "켜짐" if tips.button_pressed else "꺼짐"
 	show()
+
+
+func _on_tips(on: bool) -> void:
+	tips.text = "켜짐" if on else "꺼짐"
+	m.tutorial.set_enabled(on)
+
+
+func _on_replay() -> void:
+	m.tutorial.replay()
+	tips.set_pressed_no_signal(true)
+	tips.text = "켜짐"
+	hide()
 
 
 func _on_bullying(on: bool) -> void:

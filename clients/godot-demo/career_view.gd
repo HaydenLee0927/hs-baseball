@@ -103,6 +103,7 @@ func open(news: Array = []) -> void:
 		ok.custom_minimum_size.x = 140
 		foot.add_child(ok)
 	show()
+	m.tutorial.tip("contract", true)
 
 
 func _set_band(color: Color, words: String) -> void:

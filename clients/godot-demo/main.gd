@@ -66,6 +66,7 @@ var career_view
 var coach_view
 var rival_view
 var settings_popup
+var tutorial
 var decisions := []         # special-event decisions waiting for the manager
 var club := {}              # discipline, support, event options (bridge "events" minus decisions)
 var decision_btn: Button
@@ -465,6 +466,10 @@ func _build_ui() -> void:
 	intro = preload("res://intro.gd").new()
 	add_child(intro)
 	intro.build(self)
+	# first-play tips, above every popup
+	tutorial = preload("res://tutorial.gd").new()
+	add_child(tutorial)
+	tutorial.build(self)
 
 
 func _toggle(text: String, cb: Callable, on_dark := false) -> Button:
@@ -934,6 +939,10 @@ func _show_week(reply: Dictionary) -> void:
 	event_view.show_week(reply)
 	if reply.get("career_news", []).size():
 		_show_career(reply["career_news"])
+	if reply.get("decisions", []).size() or reply.get("notices", []).any(func(n): return n["kind"] == "omen"):
+		tutorial.tip("events", true)
+	if reply.get("transfer_alerts", []).size():
+		tutorial.tip("transfer", true)
 
 
 ## The contract review or job offers, once the week's other screens are closed.
