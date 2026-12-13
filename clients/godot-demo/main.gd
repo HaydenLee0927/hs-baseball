@@ -284,9 +284,6 @@ func _build_ui() -> void:
 	adv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	adv.tooltip_text = "단축키: Space"
 	hb.add_child(adv)
-	var skip := _button("다음 경기까지  ▶▶", Color.TRANSPARENT, Color("#f6f1e6"), _advance_to_next_game)
-	skip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hb.add_child(skip)
 	var watch := _toggle("경기 관전", func(): watch_games = not watch_games, true)
 	watch.button_pressed = true
 	watch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -869,26 +866,30 @@ func _on_advance() -> void:
 	_show_week(reply)
 
 
-## Skip quiet weeks: advance until a week with our game, news or a tournament (at most 12).
-func _advance_to_next_game() -> void:
-	if busy:
+## Skip from the season calendar (프로스피식): advance week by week without
+## watching until the chosen week comes up. Stops early on a ceremony (draft,
+## graduation, freshmen) or a new decision, so nothing is decided by default.
+func _skip_to(target: int) -> void:
+	if busy or target <= int(state["week"]):
 		return
 	busy = true
 	if not await event_view.confirm_open_decisions():
 		busy = false
 		return
-	for i in 12:
-		var reply: Dictionary
-		if watch_games:
-			reply = await _advance_watched()
-		else:
-			reply = _advance()
+	var year: int = state["year"]
+	var n := 0
+	var reply := {}
+	while int(state["week"]) < target and int(state["year"]) == year:
+		reply = _advance()
 		if reply.is_empty():
 			break
-		if reply["box"].size() or reply["news"].size() or reply["tournament"] != null or reply.get("ceremony") != null:
-			_show_week(reply)
+		n += 1
+		if reply.get("ceremony") != null or reply.get("decisions", []).size():
 			break
 	busy = false
+	_log("[color=#1f6f8b][b]▶▶ %d주 진행[/b][/color]" % n)
+	if int(state["week"]) < target and not reply.is_empty():
+		_show_week(reply)
 
 
 ## Games and tournament results in the week popup; draft day, graduation or
@@ -1079,10 +1080,8 @@ func _run_automation() -> void:
 			_on_auto(_players()[int(r)]["id"])
 	for i in int(args.get("weeks", "0")):
 		_advance()
-	for i in int(args.get("skips", "0")):
-		for k in 12:   # quiet weeks until a week with our game
-			if _advance().get("box", []).size():
-				break
+	if args.has("skip-to"):   # --skip-to=WEEK, as the season calendar's skip button
+		await _skip_to(int(args["skip-to"]))
 	if args.has("watch"):   # --watch [--full] [--ff] [--shot-at=SEC]: open the in-game screen
 		game_screen.force_full = args.has("full")
 		game_screen.skip_to_stop = args.has("ff")

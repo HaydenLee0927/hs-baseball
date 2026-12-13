@@ -458,6 +458,8 @@ class Engine:
                             "son": "alumni_return"}.get(p.origin, p.origin)
                     report.events.append(Event(kind, f"{w.team(team_id).name}: {p.name} 입학 예정 ({p.origin})",
                                                team_id, p.id))
+        n = len(w.incoming.get(w.user_team_id, []))
+        report.events.append(Event("recruit", f"신입생 {n}명 입학 확정 (3월 입학)", w.user_team_id))
         scout = self.hooks.scouting
         if hasattr(scout, "after_commit"):
             report.events += scout.news
