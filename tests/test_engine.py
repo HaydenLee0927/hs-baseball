@@ -344,3 +344,21 @@ def test_national_draft_board():
     gone = go_to_college(seniors, picks, w.year, random.Random(2))
     assert gone and all(c.draft_year in (w.year + 2, w.year + 4) for c in gone)
     assert not {c.player_id for c in gone} & set(picks)
+
+
+def test_auto_training_can_be_turned_back_on_and_off_keeps_the_drill():
+    eng = Engine.new(seed=3)
+    team = eng.world.user_team
+    p = team.roster[0]
+    assert eng.is_auto(p.id)                          # new teams start on auto
+    auto_drill = eng._assignment(team, p)
+    eng.set_auto(p.id, False)
+    assert not eng.is_auto(p.id)
+    assert eng._assignment(team, p) == auto_drill     # off keeps this week's menu
+    eng.set_assignment(p.id, Assignment("rest"))
+    eng.set_auto(p.id, True)                          # back on after a manual pick
+    assert eng.is_auto(p.id) and p.id not in eng.user_plan
+    eng.set_all_auto(False)
+    assert not any(eng.is_auto(q.id) for q in team.roster)
+    eng.set_all_auto(True)
+    assert all(eng.is_auto(q.id) for q in team.roster)

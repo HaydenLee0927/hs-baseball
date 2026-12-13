@@ -45,6 +45,7 @@ var last_deltas := {}   # player id -> {"stat": delta}
 var week_label: Label
 var school_label: Label
 var roster_box: VBoxContainer
+var all_auto_button: Button   # 전원 자동: every player grows on the head coach's plan
 var header_row: HBoxContainer
 var group_buttons := {}
 var detail_name: Label
@@ -386,6 +387,9 @@ func _build_ui() -> void:
 		var gb := _toggle(g[1], _set_group.bind(g[0]))
 		rhead.add_child(gb)
 		group_buttons[g[0]] = gb
+	all_auto_button = _toggle("전원 자동", _on_all_auto)
+	all_auto_button.tooltip_text = "모든 선수의 훈련을 수석코치에게 맡깁니다. 끄면 이번 주 훈련이 각자의 계획으로 남습니다."
+	rhead.add_child(all_auto_button)
 	rv.add_child(_rule())
 	header_row = HBoxContainer.new()
 	header_row.add_theme_constant_override("separation", 6)
@@ -524,6 +528,7 @@ func _render() -> void:
 		week_label.text += " · 아이언맨"
 	for g in group_buttons:
 		group_buttons[g].button_pressed = (g == group)
+	all_auto_button.button_pressed = state["roster"].all(func(p): return p["auto"])
 	for v in view_buttons:
 		view_buttons[v].button_pressed = {"roster": roster_view, "season": season_view, "scout": scout_view,
 			"transfer": transfer_view}[v].visible
@@ -612,8 +617,16 @@ func _row(p: Dictionary) -> Control:
 			h.add_child(_stat_cell(p[k], d.get(k, 0.0), 44))
 	var fat := _label("%d" % roundi(p["fatigue"]), 15, WARN if p["fatigue"] > 55 else INK, bold_font if p["fatigue"] > 55 else null, 44)
 	h.add_child(fat)
+	var auto := _toggle("자동", _on_auto.bind(p["id"]))
+	auto.custom_minimum_size.x = 52
+	auto.button_pressed = p["auto"]
+	auto.tooltip_text = "켜면 수석코치가 육성 철학대로 매주 훈련을 고릅니다. 메뉴에서 직접 고르면 자동이 꺼집니다."
+	h.add_child(auto)
 	var opt := _plan_option(p)
 	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if p["auto"]:   # the coach's pick this week, shown muted so it never looks like the manager's own
+		for st in ["font_color", "font_hover_color", "font_focus_color"]:
+			opt.add_theme_color_override(st, MUTED)
 	h.add_child(opt)
 	return row
 
@@ -835,6 +848,23 @@ func _on_plan_selected(index: int, id: String, opt: OptionButton) -> void:
 		return
 	var p := _find(id)
 	p["plan"] = {"focus": msg["focus"], "intensity": "normal", "pitch": msg.get("pitch")}
+	p["auto"] = false   # picking from the menu takes the player off auto
+	_render()
+
+
+func _on_auto(id: String) -> void:
+	var reply := _call({"cmd": "auto", "player_id": id, "on": not _find(id)["auto"]})
+	if not reply.is_empty():
+		state = reply["state"]
+	_render()
+
+
+func _on_all_auto() -> void:
+	var on: bool = not state["roster"].all(func(p): return p["auto"])
+	var reply := _call({"cmd": "auto_all", "on": on})
+	if not reply.is_empty():
+		state = reply["state"]
+	_render()
 
 
 func _on_advance() -> void:
@@ -1091,6 +1121,9 @@ func _run_automation() -> void:
 			if opt.get_item_metadata(i) == parts[1]:
 				_on_plan_selected(i, p["id"], opt)
 		opt.free()
+	if args.has("manual"):   # --manual=ROW,ROW: take those rows off auto
+		for r in args["manual"].split(","):
+			_on_auto(_players()[int(r)]["id"])
 	for i in int(args.get("weeks", "0")):
 		_advance()
 	if args.has("skip-to"):   # --skip-to=WEEK, as the season calendar's skip button

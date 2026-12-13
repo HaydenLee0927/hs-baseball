@@ -31,7 +31,6 @@ import zlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from . import rules
 from .calendar import CALENDAR, WEEKS_PER_YEAR
 from .hooks import Event, move_player, transfer_ban_weeks
 from .events import fill
@@ -480,8 +479,7 @@ class TransferMarket:
             "costs": ACTION_HOURS, "action_names": ACTION_KO, "max_promises": MAX_PROMISES,
             "promises_keep": RETAIN_PROMISES, "promises_recruit": PROMISES,
             "coaching_hours": COACHING_HOURS,
-            "ban": {"weeks": ban, "roster": len(w.user_team.roster), "limit": rules.SMALL_ROSTER_EXCEPTION,
-                    "lost_weeks": spring_weeks_lost(engine, w.user_team),
+            "ban": {"weeks": ban, "lost_weeks": spring_weeks_lost(engine, w.user_team),
                     "until": resume_label(week, ban)},
             "actions": self.actions, "mine": mine, "market": market,
             "log": self.log[-12:] if cur else [],
