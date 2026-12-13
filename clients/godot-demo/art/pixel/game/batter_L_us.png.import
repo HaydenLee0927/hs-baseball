@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dl6oi464hyxnq"
-path="res://.godot/imported/batter_swing_R_them.png-889f3631c9c9e5d193f454172b9349d9.ctex"
+uid="uid://dajbooq62nm86"
+path="res://.godot/imported/batter_L_us.png-01af373d73dadedef7443bd67dd36dca.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/pixel/game/batter_swing_R_them.png"
-dest_files=["res://.godot/imported/batter_swing_R_them.png-889f3631c9c9e5d193f454172b9349d9.ctex"]
+source_file="res://art/pixel/game/batter_L_us.png"
+dest_files=["res://.godot/imported/batter_L_us.png-01af373d73dadedef7443bd67dd36dca.ctex"]
 
 [params]
 

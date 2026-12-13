@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b8s18w84lk7n2"
-path="res://.godot/imported/batter_stance_R_them.png-cfaaed7a0115b33e9d6bb0c8423003a1.ctex"
+uid="uid://cochcahewgcil"
+path="res://.godot/imported/batter_L_them.png-4ee3814641ade094a3e8301402e82f44.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/pixel/game/batter_stance_R_them.png"
-dest_files=["res://.godot/imported/batter_stance_R_them.png-cfaaed7a0115b33e9d6bb0c8423003a1.ctex"]
+source_file="res://art/pixel/game/batter_L_them.png"
+dest_files=["res://.godot/imported/batter_L_them.png-4ee3814641ade094a3e8301402e82f44.ctex"]
 
 [params]
 
