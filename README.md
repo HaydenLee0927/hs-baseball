@@ -189,8 +189,8 @@ narrows with talks. A decision compares every school, his own included, by
 his values (출전 기회 / 명문 / 고향 / 지도자 신뢰 / 학업), so the same offer
 does not work on everyone, and other schools bid too.
 
-The ban: 26 weeks unless the new school has fewer than
-`rules.SMALL_ROSTER_EXCEPTION` players. Moving in the first window week costs
+The ban: 26 weeks for every transfer (the old exception for schools under
+30 players was abolished). Moving in the first window week costs
 about 4 weeks of next season, in the last about 10, and players count that.
 Talks share the weekly 10 coach hours with training and scouting
 (`Engine.set_transfer_actions`). In the 102-school world, no user actions:
@@ -292,8 +292,8 @@ against real Korean high-school stats.
 * VERIFIED: 105 pitches per day max, and rest days of 1/2/3/4 for 46/61/76/91+
   pitches ([OSEN, 2026](https://osen.co.kr/article/G1112765681); the 2017
   table with a 31-pitch threshold is out of date).
-* 6-month transfer ban, no ban for schools under 30 players (still in force in
-  fall 2026 per 오마이스타 2026-11-17; namu.wiki says the exception ended in 2023).
+* 6-month transfer ban for every transfer; the exception for schools under 30
+  players was abolished (Hayden checked, Dec 13).
 * VERIFIED: 2027 KBO draft 110 picks: 87 high school, 22 college (4 early), 1 other
   (마이데일리 2026-09-21); 1,280 applicants (엑스포츠뉴스 2026-09-22).
 * PLACEHOLDER: tie-break inning, called-game margins, outcome base rates, steal and error rates.
