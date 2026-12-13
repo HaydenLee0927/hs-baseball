@@ -373,6 +373,34 @@ def test_pro_careers_end():
     assert pro.retired(g)
 
 
+def test_old_graduates_are_forgotten_without_changing_anything():
+    """Past the son window, other schools' undrafted graduates are dropped:
+    the alumni draws for the next class come out exactly the same."""
+    from hsb.hooks import AlumniReturn
+    eng = Engine.new(seed=1)
+    w = eng.world
+    other = next(t.id for t in w.teams if t.id != w.user_team_id)
+    grads = []
+    for i, year in enumerate(range(w.year - 35, w.year + 1)):
+        for j in range(30):
+            g = _grad(year, i * 100 + j)
+            g.school_id = other
+            grads.append(g)
+    old = [g for g in grads if g.year == w.year - 35]
+    old[0].school_id, old[1].draft_round, old[2].legend_id = w.user_team_id, 3, "L001"
+    w.graduates = list(grads)
+    src = next(r for r in eng.hooks.recruits if isinstance(r, AlumniReturn))
+    before = copy.deepcopy(eng)
+    eng._forget_old_graduates()
+    kept = {g.player_id for g in w.graduates}
+    assert {g.player_id for g in old[:3]} <= kept and len(w.graduates) < len(grads)
+    assert min(g.year for g in w.graduates if g.school_id == other and g.draft_round is None
+               and g.legend_id is None) == w.year + 1 - 29
+    picks = lambda e: [(t, p.name, p.family_id) for t, p in src.recruits(e, e.world.year + 1, random.Random(5))]
+    src_before = next(r for r in before.hooks.recruits if isinstance(r, AlumniReturn))
+    assert [(t, p.name, p.family_id) for t, p in src_before.recruits(before, w.year + 1, random.Random(5))] == picks(eng)
+
+
 def test_reputation_spread_holds():
     """Reputation follows national rank, so the country does not sink year after year."""
     import statistics as st

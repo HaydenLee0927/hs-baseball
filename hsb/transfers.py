@@ -225,6 +225,9 @@ class TransferMarket:
         self.year = w.year
         self.cases, self.interviews, self.looks = {}, {}, {}
         self.ai_used, self.log = {}, []
+        here = {p.id for t in w.teams for p in t.roster}     # graduates never come back: forget them
+        self.values = {pid: v for pid, v in self.values.items() if pid in here}
+        self.home = {pid: r for pid, r in self.home.items() if pid in here}
         for team in w.teams:
             for p in team.roster:
                 self.home_of(engine, p)
