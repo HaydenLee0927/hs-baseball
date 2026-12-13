@@ -371,3 +371,15 @@ def test_pro_careers_end():
     assert 1 <= len(g.pro_seasons) <= SimpleProCareer.MAX_SEASONS
     g.pro_seasons = [{"level": "1군"}, {"level": "2군"}, {"level": "2군"}, {"level": "2군"}]
     assert pro.retired(g)
+
+
+def test_reputation_spread_holds():
+    """Reputation follows national rank, so the country does not sink year after year."""
+    import statistics as st
+    from hsb.world import reputation_at
+    assert reputation_at(0.0) < reputation_at(0.5) < reputation_at(1.0)
+    eng = Engine.new(seed=2)
+    before = st.median(t.reputation for t in eng.world.teams)
+    for _ in range(3):
+        eng.run_year()
+    assert abs(st.median(t.reputation for t in eng.world.teams) - before) < 0.03   # was -0.05
