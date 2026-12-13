@@ -14,6 +14,9 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "scout"}           -> map scouting screen data (scouting.MapScouting.view)
     {"cmd": "scout_plan", "actions": [{"kind": "school", "id": "m03"}, ...]}  -> this week's trips
     {"cmd": "scout_config", "mark_legends": true}   -> beginner toggle, cap display
+    {"cmd": "transfers"}       -> stove-league screen data (transfers.TransferMarket.view)
+    {"cmd": "transfer_plan", "actions": [{"kind": "interview", "id": "p1a2b", "offer": ["starter"]}]}
+                               -> this week's talks (keep our player / recruit theirs)
     {"cmd": "events"}          -> club state (discipline, support) and open event decisions
     {"cmd": "choose", "id": "ev3", "option": "protect"}   -> answer a decision, returns its news
     {"cmd": "event_config", "bullying": false}   -> turn the bullying event off (or on)
@@ -49,6 +52,7 @@ import sys
 import zlib
 
 from .calendar import CALENDAR, TOURNAMENTS
+from .draft import KIND_KO
 from .engine import COACH_HOURS_PER_WEEK, Engine
 from . import origins
 from .game import GameResult
@@ -104,13 +108,13 @@ def player_row(engine: Engine, p: Player) -> dict:
 
 
 def standings(engine: Engine) -> dict:
-    """User region's table for each weekend league, best first."""
+    """User group's table for each weekend league, best first."""
     w = engine.world
-    region = w.user_team.region
-    ids = [t.id for t in w.region_teams(region)]
+    group = w.user_team.group
+    ids = [t.id for t in w.group_teams(group)]
     out = {}
-    for league, by_region in w.standings.items():
-        table = by_region.get(region)
+    for league, by_group in w.standings.items():
+        table = by_group.get(group)
         if table is None:
             continue
         rows = []
@@ -165,7 +169,7 @@ def season_results(engine: Engine) -> dict:
 def state(engine: Engine) -> dict:
     w, spec, team = engine.world, engine.spec, engine.world.user_team
     return {
-        "school": team.name, "region": team.region,
+        "school": team.name, "region": team.region, "group": team.group,
         "year": w.year, "week": w.week, "month": spec.month, "label": spec.label,
         "drills": {k: d.label for k, d in DRILLS.items()},
         "pitcher_drills": PITCHER_DRILLS, "hitter_drills": HITTER_DRILLS,
@@ -184,9 +188,25 @@ def scout(engine: Engine) -> dict:
             d["look"] = look(sc.prospect(d["id"]).player)
     planned = sc.plan(engine, sc.actions)
     v["hours"] = {"budget": COACH_HOURS_PER_WEEK, "planned": planned,
+                  "transfer": engine.transfer_hours,
                   "observation": sum(engine.observation_hours.values()),
                   "reserved": engine.reserved_hours()}
     v["phase"], v["label"], v["region"] = engine.spec.phase, engine.spec.label, engine.world.user_team.region
+    return v
+
+
+def transfers(engine: Engine) -> dict:
+    tm = engine.hooks.transfers
+    v = tm.view(engine)
+    for d in v["mine"] + v["market"]:
+        p = engine.world.player(d["id"])
+        d["look"] = look(p)
+        d["season"] = season_line(engine, p.id, p.is_pitcher)
+    v["hours"] = {"budget": COACH_HOURS_PER_WEEK, "planned": tm.plan(engine, tm.actions),
+                  "scouting": engine.scouting_hours,
+                  "observation": sum(engine.observation_hours.values()),
+                  "reserved": engine.reserved_hours()}
+    v["label"] = engine.spec.label
     return v
 
 
@@ -237,12 +257,17 @@ def ceremony(engine: Engine, report) -> dict | None:
                          "overall": round(p.overall(), 1), "look": look(p),
                          "round": rnd, "pick": pick, "season": season_line(engine, p.id, p.is_pitcher)})
         rows.sort(key=lambda r: (r["pick"] is None, r["pick"] or 0, -r["overall"]))
-        first = min(w.draft_results.items(), key=lambda kv: kv[1][1], default=None)
-        top = None
-        if first is not None:
-            p = w.player(first[0])
-            top = {"name": p.name, "school": w.team(p.school_id).name, "position": p.position}
-        return {"kind": "draft", "year": w.year, "total": len(w.draft_results), "top": top, "players": rows}
+        board = w.draft_board
+        top = ({k: board[0][k] for k in ("name", "school", "position")} if board else None)
+        kinds = {}
+        for x in board:
+            label = KIND_KO[x["kind"]]
+            kinds[label] = kinds.get(label, 0) + 1
+        alumni = [{"name": g.name, "college": g.college, "round": g.draft_round, "pick": g.draft_pick}
+                  for g in w.graduates if g.school_id == uid and g.college and g.draft_pick
+                  and any(x.get("player_id") == g.player_id for x in board)]
+        return {"kind": "draft", "year": w.year, "total": len(board), "top": top, "players": rows,
+                "kinds": kinds, "world": sum(1 for x in board if x.get("player_id")), "alumni": alumni}
     if event == "graduation":
         rows = []
         for g in w.graduates:
@@ -351,7 +376,12 @@ def week_reply(session: Session, report) -> dict:
         t = report.tournament
         tour = {"name": t.name, "champion": t.champion.name,
                 "user_rounds": t.rounds_reached.get(uid), "total_rounds": t.rounds_reached.get(t.champion.id)}
+    # Stove-league news the calendar skip stops on: the window opens, or a
+    # school calls one of our players.
+    alerts = [e.text for e in report.events if e.team_id == uid
+              and e.kind in ("transfer_open", "transfer_approach")]
     return {"label": report.label, "games": games, "news": news, "tournament": tour,
+            "transfer_alerts": alerts,
             "decisions": engine.hooks.events.view(engine)["decisions"],
             "notices": notices(engine, report.events), "club": club(engine),
             "box": [box_score(g, uid) for g in user_games],
@@ -393,6 +423,11 @@ def handle(session: Session, msg: dict) -> dict:
     if cmd == "scout_config":
         engine.hooks.scouting.set_config(**{k: v for k, v in msg.items() if k != "cmd"})
         return scout(engine)
+    if cmd == "transfers":
+        return transfers(engine)
+    if cmd == "transfer_plan":
+        engine.set_transfer_actions(msg.get("actions", []))
+        return transfers(engine)
     if cmd == "events":
         return engine.hooks.events.view(engine)
     if cmd == "choose":

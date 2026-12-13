@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from .calendar import TOURNAMENTS
 from .draft import DRAFT_SHARE, pro_value
-from .hooks import Event, move_player
+from .hooks import Event
 
 if TYPE_CHECKING:
     from .calendar import WeekSpec
@@ -167,21 +167,6 @@ def _donor(engine, st, prm, actors):
     return {} if best >= prm["min_round"] else None
 
 
-def _poach(engine, st, prm, actors):
-    w = engine.world
-    team = w.user_team
-    if actors is not None:
-        return actors if _has(engine, actors, "player") else None
-    if engine.spec.phase != "stove":
-        return None
-    young = [p for p in team.roster if p.grade < 3 and p.id not in team.promised]
-    rivals = [t for t in w.teams if not t.is_user and t.reputation > team.reputation + prm["reputation_gap"]]
-    if not young or not rivals:
-        return None
-    star = max(young, key=lambda p: p.overall())
-    return {"player": star.id, "rival": max(rivals, key=lambda t: t.reputation).id}
-
-
 def _overseas(engine, st, prm, actors):
     if actors is not None:
         return actors if _has(engine, actors, "player") else None
@@ -211,7 +196,7 @@ def _career(engine, st, prm, actors):
 TRIGGERS: dict[str, Trigger] = {
     "academics": _academics, "overuse": _overuse, "bullying": _bullying,
     "team_discipline": _team_discipline, "slush_fund": _slush_fund, "donor": _donor,
-    "poach": _poach, "overseas": _overseas, "career": _career,
+    "overseas": _overseas, "career": _career,
 }
 
 
@@ -480,7 +465,7 @@ class SeasonEvents:
         hard = sum(engine._assignment(team, p).intensity == "hard" for p in team.roster) / len(team.roster)
         chars = sorted(character(p) for p in team.roster if p.grade >= 2) or [50.0]
         worst = sum(chars[:2]) / len(chars[:2])
-        recs = [t.records[team.id] for t in (engine.world.standings.get(lg, {}).get(team.region)
+        recs = [t.records[team.id] for t in (engine.world.standings.get(lg, {}).get(team.group)
                                               for lg in ("league1", "league2")) if t and team.id in t.records]
         played = sum(r.w + r.l + r.t for r in recs)
         losing = played >= 3 and sum(r.w + 0.5 * r.t for r in recs) / played < 0.4
@@ -618,15 +603,6 @@ def _promise(st, engine, e, actors, rng):
         team.promised = tuple(team.promised) + (pid,)
 
 
-def _transfer(st, engine, e, actors, rng):
-    p = _player(engine, actors, e)
-    if p is None:
-        return None
-    if rng.random() < e["chance"]:
-        return [move_player(engine, p, engine.world.team(actors[e["to"]]))]
-    return st._news(engine, "event_result", fill(e["stay"], st._names(engine, actors)), actors)
-
-
 def _skip_draft(st, engine, e, actors, rng):
     st.skip_draft[actors[e["who"]]] = e["why"]
 
@@ -663,7 +639,7 @@ EFFECTS: dict[str, Callable] = {
     "discipline": _discipline, "support": _support, "morale": _morale, "suspend": _suspend,
     "rest": _rest, "injure": _injure, "risk": _risk, "schedule": _schedule, "program": _program,
     "academics": _academics_up, "train_boost": _train_boost, "end_boost": _end_boost,
-    "ban_nationals": _ban_nationals, "promise": _promise, "transfer": _transfer,
+    "ban_nationals": _ban_nationals, "promise": _promise, 
     "skip_draft": _skip_draft, "draft_penalty": _draft_penalty, "draft_block": _draft_block,
     "if_undrafted": _if_undrafted, "dismiss": _dismiss,
 }

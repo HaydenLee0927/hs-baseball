@@ -506,6 +506,9 @@ class MapScouting:
             team = max(options, key=lambda t: self.appeal(engine, pr, t))
             room[team.id] -= 1
             pr.committed_to = team.id
+            values = getattr(engine.hooks.transfers, "values", None)
+            if values is not None:       # the same kid wants the same things at 16
+                values[pr.id] = pr.values
             out.append((team.id, pr.player))
             known = pr.stage == "confirmed"
             if team.is_user:

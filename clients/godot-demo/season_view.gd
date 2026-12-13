@@ -6,6 +6,7 @@ const PHASE_COLOR := {"league": "#b8693a", "tournament": "#b23a1e", "training": 
 	"draft": "#1f6f8b", "stove": "#1f6f8b", "recruit": "#1f6f8b",
 	"offseason": "#bfb5a5", "graduation": "#1f5c3a"}
 
+var h2: Label
 var m   # main.gd, for colors, fonts and helpers
 var league := "league1"
 var table_box: VBoxContainer
@@ -27,7 +28,7 @@ func build(main) -> void:
 	left.add_child(lv)
 	var head := HBoxContainer.new()
 	lv.add_child(m._pad(head, 12, 8))
-	var h2: Label = m._label("주말리그 순위", 22, m.INK, m.title_font)
+	h2 = m._label("주말리그 순위", 22, m.INK, m.title_font)
 	h2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(h2)
 	for g in [["league1", "전반기"], ["league2", "후반기"]]:
@@ -67,6 +68,7 @@ func refresh() -> void:
 		return
 	for k in league_buttons:
 		league_buttons[k].button_pressed = (k == league)
+	h2.text = "주말리그 순위 · %s" % m.state.get("group", m.state["region"])
 	_table()
 	_schedule()
 
@@ -101,7 +103,7 @@ func _table() -> void:
 			h.add_child(l)
 		table_box.add_child(row)
 		table_box.add_child(m._rule())
-	var note: Label = m._label("지역 상위 4개교가 전국대회에 나갑니다.", 13, m.MUTED)
+	var note: Label = m._label("조 상위권 학교가 전국대회에 나갑니다 (대회마다 조별 2~3개교, 새봄배는 명성 상위 32개교, 무궁기는 전 학교).", 13, m.MUTED)
 	table_box.add_child(m._pad(note, 12, 8))
 
 

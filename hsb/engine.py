@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 
 from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec, is_quiet
 from .competitions import KnockoutResult, Standings, round_robin_rounds, run_knockout
-from .draft import run_draft
+from .draft import go_to_college, run_draft
 from .game import GameResult, play_game
 from .hooks import Event, Hooks
 from .player import Player
@@ -66,6 +66,8 @@ class WeekReport:
 
 
 class Engine:
+    transfer_hours = 0.0      # this week's stove-league interviews (class default: older saves)
+
     def __init__(self, world: World, hooks: Hooks | None = None, seed: int | None = None):
         self.world = world
         self.hooks = hooks or Hooks()
@@ -160,7 +162,8 @@ class Engine:
         Hours spent scouting are hours not spent at practice, so the user's
         team trains less efficiently that week.
         """
-        self._check_budget(hours + sum(self.observation_hours.values()) + self.reserved_hours())
+        self._check_budget(hours + self.transfer_hours + sum(self.observation_hours.values())
+                           + self.reserved_hours())
         self.scouting_hours = hours
 
     def set_scout_actions(self, actions: list[dict]) -> None:
@@ -168,9 +171,21 @@ class Engine:
         {"kind": "tournament" | "school" | "interview" | "network", "id": ..., "offer": [...]}.
         Each action costs coach hours (scouting.ACTION_HOURS) from the weekly budget."""
         hours = self.hooks.scouting.plan(self, actions)
-        self._check_budget(hours + sum(self.observation_hours.values()) + self.reserved_hours())
+        self._check_budget(hours + self.transfer_hours + sum(self.observation_hours.values())
+                           + self.reserved_hours())
         self.hooks.scouting.actions = [dict(a) for a in actions]
         self.scouting_hours = hours
+
+    def set_transfer_actions(self, actions: list[dict]) -> None:
+        """Plan this week's stove-league talks (transfers.TransferMarket), this week only:
+        {"kind": "interview" | "watch", "id": player id, "offer": [promise keys]}.
+        Interviewing your own player can keep him; another school's, recruits him.
+        Costs coach hours (transfers.ACTION_HOURS) from the weekly budget."""
+        hours = self.hooks.transfers.plan(self, actions)
+        self._check_budget(self.scouting_hours + hours + sum(self.observation_hours.values())
+                           + self.reserved_hours())
+        self.hooks.transfers.actions = [dict(a) for a in actions]
+        self.transfer_hours = hours
 
     def reserved_hours(self) -> float:
         """Coach hours owed every week to promises (개인 지도 약속)."""
@@ -183,7 +198,7 @@ class Engine:
         if player_id not in {p.id for p in self.world.user_team.roster}:
             raise KeyError(f"{player_id} is not on the user's team")
         others = sum(h for pid, h in self.observation_hours.items() if pid != player_id)
-        self._check_budget(self.scouting_hours + others + hours + self.reserved_hours())
+        self._check_budget(self.scouting_hours + self.transfer_hours + others + hours + self.reserved_hours())
         if hours:
             self.observation_hours[player_id] = hours
         else:
@@ -204,7 +219,8 @@ class Engine:
 
     def coach_hours_away(self) -> float:
         """Coach hours not spent at practice this week (scouting + observation)."""
-        return self.scouting_hours + sum(self.observation_hours.values()) + self.reserved_hours()
+        return (self.scouting_hours + self.transfer_hours + sum(self.observation_hours.values())
+                + self.reserved_hours())
 
     def training_factor(self, team: Team) -> float:
         """Share of the week's training this team actually gets."""
@@ -266,6 +282,8 @@ class Engine:
         report = WeekReport(w.year, w.week, spec.month, spec.phase, spec.label)
 
         report.events += self.hooks.events.start_week(self)   # open decisions take their default
+        if hasattr(self.hooks.transfers, "start_week"):
+            self.hooks.transfers.start_week(self)            # the stove league opens
 
         # 1. training, scouting and growth
         scout = self.hooks.scouting
@@ -302,6 +320,7 @@ class Engine:
             report.events += scout.after_week(self, report.user_games(w.user_team_id))
         if one_week:
             self.scouting_hours = 0.0
+        self.transfer_hours = 0.0                            # talks last one week too
 
         # 3. special events
         report.events += self.hooks.events.on_week(self, spec, self.rng)
@@ -374,10 +393,10 @@ class Engine:
         first = next(s.week for s in CALENDAR if s.event == league)
         idx = spec.week - first
         day = self.world.day(LEAGUE_DAY)
-        for region, rounds in self.world.league_rounds.items():
+        for group, rounds in self.world.league_rounds.items():
             if idx >= len(rounds):
                 continue
-            table = self.world.standings[league][region]
+            table = self.world.standings[league][group]
             for home, away in rounds[idx]:
                 g = self.play(home, away, day, allow_tie=True)
                 table.add(g)
@@ -399,19 +418,19 @@ class Engine:
             n_rounds = max(rounds.values(), default=0)
             qf = [w.team(tid) for tid, r in sorted(rounds.items(), key=lambda kv: -kv[1])
                   if r >= n_rounds - 2]
-            rest = [x for x in self._league_qualifiers("league2", t["per_region"]) if x not in qf]
+            rest = [x for x in self._league_qualifiers("league2", t["per_group"]) if x not in qf]
             return qf + rest
-        return self._league_qualifiers(t["qualify"], t["per_region"])
+        return self._league_qualifiers(t["qualify"], t["per_group"])
 
-    def _league_qualifiers(self, league: str, per_region: int) -> list[Team]:
+    def _league_qualifiers(self, league: str, per_group: int) -> list[Team]:
         w = self.world
         table = w.standings[league]
-        by_rank: list[list[tuple[float, Team]]] = [[] for _ in range(per_region)]
-        for region, standings in table.items():
-            ids = standings.order([x.id for x in w.region_teams(region)])
-            for rank, tid in enumerate(ids[:per_region]):
+        by_rank: list[list[tuple[float, Team]]] = [[] for _ in range(per_group)]
+        for group, standings in table.items():
+            ids = standings.order([x.id for x in w.group_teams(group)])
+            for rank, tid in enumerate(ids[:per_group]):
                 by_rank[rank].append((standings.records[tid].pct, w.team(tid)))
-        # Region winners seeded first, then runners-up, and so on.
+        # Group winners seeded first, then runners-up, and so on.
         return [team for tier in by_rank for _, team in sorted(tier, key=lambda x: -x[0])]
 
     def _tournament(self, key: str, report: WeekReport) -> None:
@@ -434,11 +453,36 @@ class Engine:
 
     # ------------------------------------------------------------ calendar events
     def _draft(self, report: WeekReport) -> None:
-        ev = self.hooks.events
-        seniors = ev.draft_pool(self, [p for t in self.world.teams for p in t.roster if p.grade == 3])
-        picks = run_draft(seniors, self.rng, getattr(ev, "draft_adjust", None))
+        """The national draft (draft.py): 110 picks, this world's seniors among
+        the country's, plus college players, our graduates included."""
+        ev, w = self.hooks.events, self.world
+        everyone = [p for t in w.teams for p in t.roster if p.grade == 3]
+        seniors = ev.draft_pool(self, everyone)
+        school_of = lambda p: w.team(p.school_id).name
+        picks, board = run_draft(seniors, self.rng, getattr(ev, "draft_adjust", None), school_of,
+                                 len(w.teams), w.college, w.year)
         report.events += ev.after_draft(self, picks)
-        self.world.draft_results.update(picks)
+        w.draft_board = board
+        college = {c.player_id: c for c in w.college if c.draft_year == w.year}
+        by_grad = {g.player_id: g for g in w.graduates}
+        for pid, (rnd, pick) in picks.items():
+            c = college.get(pid)
+            if c is None:
+                continue
+            g = by_grad.get(pid)
+            if g is not None:
+                g.draft_round, g.draft_pick, g.college = rnd, pick, c.college
+            if g is not None and g.school_id == w.user_team_id:
+                kind = "얼리 드래프트" if c.early else "대졸"
+                report.events.append(Event("draft_alumni", f"[{kind}] 우리 학교 출신 {c.name}({c.college}), "
+                                           f"신인 드래프트 {rnd}라운드 지명 (전체 {pick}순위)",
+                                           w.user_team_id, pid, {"round": rnd, "pick": pick}))
+        picks = {pid: v for pid, v in picks.items() if pid not in college}
+        w.draft_results.update(picks)
+        overseas = {pid for pid, why in getattr(ev, "skip_draft", {}).items() if why == "overseas"}
+        w.college = [c for c in w.college if c.draft_year > w.year]
+        w.college += go_to_college([p for p in everyone if p.id not in overseas], picks, w.year,
+                                   self.rng, school_of)
         user_ids = {p.id for p in self.world.user_team.roster}
         for pid, (rnd, pick) in sorted(picks.items(), key=lambda kv: kv[1][1]):
             if pid in user_ids:
@@ -500,6 +544,7 @@ class Engine:
                 p.joined_week = w.abs_week
                 team.roster.append(p)
         w.draft_results.clear()
+        w.draft_board = []
         w.season_stats.clear()
         self.results.clear()
         self._start_year()
@@ -508,15 +553,15 @@ class Engine:
 
     def _start_year(self) -> None:
         w = self.world
-        regions = sorted({t.region for t in w.teams})
+        groups = sorted({t.group for t in w.teams})
         w.league_rounds = {}
         w.standings = {"league1": {}, "league2": {}}
-        for region in regions:
-            teams = w.region_teams(region)
+        for group in groups:
+            teams = w.group_teams(group)
             self.rng.shuffle(teams)
-            w.league_rounds[region] = round_robin_rounds(teams)
+            w.league_rounds[group] = round_robin_rounds(teams)
             for league in ("league1", "league2"):
-                w.standings[league][region] = Standings()
+                w.standings[league][group] = Standings()
 
     def _update_reputation(self) -> None:
         """Reputation drifts toward this year's results. It sets recruit quality."""
@@ -525,11 +570,13 @@ class Engine:
         for h in w.history:
             if h["year"] != w.year:
                 continue
+            # Counted from the end: the last four rounds matter, however big the field.
+            skip = max(h["rounds"].values(), default=0) - 5
             for tid, r in h["rounds"].items():
-                best_rounds[tid] = max(best_rounds.get(tid, 0), r)
+                best_rounds[tid] = max(best_rounds.get(tid, 0), r - max(0, skip))
         for t in w.teams:
-            pcts = [w.standings[lg][t.region].records.get(t.id) for lg in ("league1", "league2")]
+            pcts = [w.standings[lg][t.group].records.get(t.id) for lg in ("league1", "league2")]
             league = sum(r.pct for r in pcts if r) / 2
-            tourney = min(1.0, best_rounds.get(t.id, 0) / 4)
+            tourney = min(1.0, max(0, best_rounds.get(t.id, 0)) / 4)
             perf = 0.5 * league + 0.5 * tourney
             t.reputation = max(0.02, min(0.98, t.reputation + 0.2 * (perf - t.reputation)))

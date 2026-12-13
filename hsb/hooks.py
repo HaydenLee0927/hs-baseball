@@ -9,7 +9,7 @@ so there is no base class to inherit).
     Hooks.recruits     who joins which school each spring
     Hooks.scouting     what the manager is allowed to see about a player
     Hooks.opponent_ai  how a team pitches against a given lineup
-    Hooks.transfers    the fall transfer window (스토브리그)
+    Hooks.transfers    the fall transfer window (스토브리그, transfers.py)
     Hooks.events       special events each week (events.py, text in data/events.json)
     Hooks.pro_career   yearly pro stats for drafted graduates
 """
@@ -51,7 +51,8 @@ class RecruitSource(Protocol):
 
 def freshman_target(team: "Team") -> int:
     """How many first-years a school gets. Better reputation, bigger class."""
-    return 6 + round(4 * team.reputation)
+    from .team import class_size
+    return class_size(team.reputation)
 
 
 class RandomRecruits:
@@ -67,7 +68,7 @@ class RandomRecruits:
             need = freshman_target(team) + rng.randint(-1, 1) - have
             have_p = sum(p.is_pitcher for p in engine.world.incoming.get(team.id, []))
             for i in range(max(0, need)):
-                pos = "P" if i < 3 - have_p else rng.choice(POSITIONS[1:])
+                pos = "P" if i < round(0.4 * (need + have)) - have_p else rng.choice(POSITIONS[1:])
                 q = max(0.0, min(1.0, team.reputation + rng.gauss(0, 0.1)))
                 out.append((team.id, generate_player(rng, position=pos, quality=q)))
         return out
@@ -252,8 +253,6 @@ class TransferMarket(Protocol):
 
 def transfer_ban_weeks(to_team: "Team") -> int:
     """Weeks a transfer sits out under the rules in rules.py."""
-    if len(to_team.roster) < rules.SMALL_ROSTER_EXCEPTION:
-        return 0
     return rules.TRANSFER_BAN_WEEKS
 
 
@@ -348,6 +347,11 @@ def _map_scouting() -> "ScoutingModel":
     return MapScouting()
 
 
+def _transfer_market() -> "TransferMarket":
+    from .transfers import TransferMarket as Market   # transfers.py imports this module
+    return Market()
+
+
 def _season_events() -> "EventHook":
     from .events import SeasonEvents       # events.py imports this module
     return SeasonEvents()
@@ -358,7 +362,7 @@ class Hooks:
     recruits: list[RecruitSource] = field(default_factory=lambda: [AlumniReturn(), RandomRecruits()])
     scouting: ScoutingModel = field(default_factory=_map_scouting)
     opponent_ai: OpponentAI = field(default_factory=ScoutingReportAI)
-    transfers: TransferMarket = field(default_factory=NoTransfers)
+    transfers: TransferMarket = field(default_factory=_transfer_market)
     events: EventHook = field(default_factory=_season_events)
     pro_career: ProCareerModel = field(default_factory=SimpleProCareer)
 

@@ -8,6 +8,22 @@ from .policies import AdaptiveCoach, TrainingPolicy
 from .staff import PitchingPlan
 
 
+def class_size(reputation: float) -> int:
+    """Players a school takes in one grade. Real rosters (2026: 4,137 players
+    on 104 teams): powerhouses 50-70, regional strong schools 30-40, about a
+    fifth of schools under 28. Weak ~7 a grade, average ~12, best ~21."""
+    return 5 + round(18 * max(0.0, reputation) ** 1.1)
+
+
+def grade_positions(n: int) -> list[str]:
+    """Positions for n players of one grade: about 40% pitchers, a catcher or two."""
+    pitchers = round(0.4 * n)
+    catchers = max(1, round(0.1 * n))
+    field = ["SS", "CF", "2B", "3B", "1B", "LF", "RF"]
+    rest = [field[i % len(field)] for i in range(max(0, n - pitchers - catchers))]
+    return ["P"] * pitchers + ["C"] * catchers + rest
+
+
 # How much each position's glove counts toward team defense.
 POSITION_DEFENSE_WEIGHT = {"C": 1.6, "SS": 1.8, "2B": 1.4, "CF": 1.5, "3B": 1.0,
                            "LF": 0.6, "RF": 0.7, "1B": 0.4, "P": 0.4}
@@ -24,6 +40,12 @@ class Team:
     is_user: bool = False
     staff_plan: "PitchingPlan | None" = None   # None: head coach uses staff.auto_plan
     promised: tuple[str, ...] = ()          # player ids promised a starting spot (scouting)
+    league_group: str = ""                  # weekend-league group (조); "" = the whole region
+
+    @property
+    def group(self) -> str:
+        """The weekend-league table this school plays in."""
+        return self.league_group or self.region
 
     def healthy(self) -> list[Player]:
         return [p for p in self.roster if p.available]

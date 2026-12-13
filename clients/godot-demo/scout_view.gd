@@ -153,7 +153,7 @@ func _plan_with(extra: Array, drop := -1) -> void:
 
 func _hours_left() -> float:
 	var h: Dictionary = data["hours"]
-	return h["budget"] - h["planned"] - h["observation"] - h["reserved"]
+	return h["budget"] - h["planned"] - h.get("transfer", 0) - h["observation"] - h["reserved"]
 
 
 # ---------------------------------------------------------------- render
@@ -182,7 +182,7 @@ func _render_hours() -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 2)
 	hours_box.add_child(bar)
-	var used := [[h["planned"], m.DIRT], [h["observation"], Color("#1f6f8b")], [h["reserved"], m.WARN]]
+	var used := [[h["planned"], m.DIRT], [h.get("transfer", 0), Color("#8d6e3f")], [h["observation"], Color("#1f6f8b")], [h["reserved"], m.WARN]]
 	var n := 0
 	for u in used:
 		for i in int(u[0]):

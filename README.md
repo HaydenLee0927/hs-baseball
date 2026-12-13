@@ -53,11 +53,12 @@ Read the files in this order. Each one starts with a docstring explaining it.
 | `hsb/staff.py` | Pitcher roles, the manager's pitching plan (rotation, bullpen order, pitch targets, guidelines) and how the head coach applies it |
 | `hsb/competitions.py` | Round-robin schedule, standings, seeded knockout bracket |
 | `hsb/calendar.py` | The 52-week school year (March to February) on the 2026 rhythm: two weekend-league halves, five national tournaments (invented names), draft, stove league |
-| `hsb/world.py` | Save-file state (`World`) and world creation (4 regions x 7 schools, 12 league games each) |
+| `hsb/world.py` | Save-file state (`World`) and world creation (102 schools in 4 regions, 14 weekend-league groups of 6-8, the real 2026 count) |
 | `hsb/engine.py` | **Start here if you build a UI.** The weekly loop and the manager's commands |
 | `hsb/hooks.py` | Extension points for systems still being designed (see below) |
 | `hsb/events.py` | Special events (특수 이벤트): triggers from team state, omens, the manager's choices and their delayed effects. All wording and numbers are in `hsb/data/events.json` |
-| `hsb/draft.py` | Fall draft for third-years |
+| `hsb/transfers.py` | The fall transfer market (스토브리그): players' wish to move, powerhouses calling, the manager's talks and promises, the 6-month ban |
+| `hsb/draft.py` | The national fall draft: 110 picks (high school, college, early, returnees) and the college route for undrafted graduates |
 | `hsb/stats.py` | Season totals and league rates |
 | `hsb/serialize.py` | Engine objects to dicts/JSON, hiding the constitution unless asked |
 | `hsb/batch.py` | Headless balance tools |
@@ -144,15 +145,65 @@ Replace one by passing your own object in `Hooks(...)`.
 | `recruits` | legend seeds, alumni return (sibling 1-3 years later, son 25+ years later), then random fill | legend recruits, map-based recruiting |
 | `scouting` | ratings as ranges that narrow with more looks, plus trait hints; `scout_week` does nothing yet | the scouting notebook on the map |
 | `opponent_ai` | reads your lineup: careful vs power lineups, attack weak ones | smarter opponents |
-| `transfers` | nobody moves; `move_player()` already applies the 6-month ban and the under-30-player exception | the fall stove league |
+| `transfers` | `TransferMarket` (see below); `NoTransfers` turns it off | the fall stove league |
 | `events` | `SeasonEvents` (see below) | more events: add them to `data/events.json` |
 | `pro_career` | one rough stat line per pro year | graduate tracking |
+
+## Rosters and the draft, at the real scale
+
+Rosters follow the real spread (2026: 4,137 players on 104 teams, powerhouses
+50-70, regional strong schools 30-40, a fifth under 28): `team.class_size`
+gives a school about 7 players a grade when weak, 12 on average and 21 at the
+top, about 40% of them pitchers.
+
+The draft (`hsb/draft.py`) is the 2027 KBO draft's shape: 110 picks (10 clubs x
+11 rounds); 87 high-schoolers, 22 college players (4 early) and 1 other from
+1,280 applicants. The world has all 102 weekend-league schools, so the board is
+made of this world's own seniors and college players (a few returnees are
+added as names only). 70% of seniors apply. Undrafted applicants play in
+college at 45% and come back to the draft after two (early, 12%) or four
+years. Pitchers get a pro-value premium so that about 62 of 110 picks are
+arms. Seeds 1-3, years 5-6: 84 high school, 23 college, 2.5 early, 0.3 other,
+63 pitchers.
+
+## Transfer market (스토브리그)
+
+`hsb/transfers.py` runs the seven stove-league weeks after the draft. The manager
+is on both sides of one system:
+
+- **Keep**: powerhouses call 1st/2nd-years who would start for them, unhappy
+  ones first. The news says who was called; two weeks later he and his family
+  decide. Interviewing him (3 h) shows his values and who called; promises
+  (내년 주전 보장, 개인 지도 1 h/week, 학업 지원) bind at once, through the same
+  obligations as recruiting promises.
+- **Recruit**: players elsewhere who want out show up as rumors (more with a
+  better tip network). Watching one (2 h) narrows his rating ranges; an
+  interview with an offer (3 h, up to two promises) starts his two-week clock.
+
+Each player's wish to move (`desire`) comes from "years left x chance to
+start x the school's exposure": blocked at his position next year (graduates
+leave holes), a good player at a weak school, the draft year coming, low
+morale, broken promises, plus a yearly family factor. The manager only sees
+his own players' wish as a range that always holds the true value and
+narrows with talks. A decision compares every school, his own included, by
+his values (출전 기회 / 명문 / 고향 / 지도자 신뢰 / 학업), so the same offer
+does not work on everyone, and other schools bid too.
+
+The ban: 26 weeks for every transfer (the old exception for schools under
+30 players was abolished). Moving in the first window week costs
+about 4 weeks of next season, in the last about 10, and players count that.
+Talks share the weekly 10 coach hours with training and scouting
+(`Engine.set_transfer_actions`). In the 102-school world, no user actions:
+about 16 transfers a year nationally and about 0.8 calls a year for one of
+the user's players (the starting school is small, so few of its players would
+start at a powerhouse). When an unhappy player is called, ignoring it loses
+him about 5 times in 6; a promise that fits his values keeps him.
 
 ## Special events (특수 이벤트)
 
 `hsb/events.py` runs the nine events of the design report for the user's school:
 최저학력 미달, 혹사·부상, 팀 내 괴롭힘, 팀 징계·재심, 회계 밖 찬조금, 거액 후원자,
-선수 빼가기, 해외 직행 제의, 진로 갈등. Plus follow-ups that only other events start
+해외 직행 제의, 진로 갈등. (선수 빼가기 is now the transfer market above.) Plus follow-ups that only other events start
 (후원자의 부탁, 폭로, 감사 적발, 특혜 논란, 부상, 해임).
 
 - An event starts from team state, not dice: discipline (기강), support of school /
@@ -177,7 +228,7 @@ Replace one by passing your own object in `Hooks(...)`.
   particle after a name is fixed for you (`{player}가` gives 김민준이 / 박지호가).
 
 Seeds 1-8, three years each, the manager never answering: about 8 decisions a year
-(arm trouble 2.8, grades 2, poaching 1, off-book money 1, team discipline 0.8,
+(arm trouble 2.8, grades 2, off-book money 1, team discipline 0.8,
 bullying about once every two years; donors, overseas offers and draft dilemmas
 only show up for strong schools).
 
@@ -241,7 +292,10 @@ against real Korean high-school stats.
 * VERIFIED: 105 pitches per day max, and rest days of 1/2/3/4 for 46/61/76/91+
   pitches ([OSEN, 2026](https://osen.co.kr/article/G1112765681); the 2017
   table with a 31-pitch threshold is out of date).
-* From the design report: 6-month transfer ban, no ban for schools under 30 players.
+* 6-month transfer ban for every transfer; the exception for schools under 30
+  players was abolished (Hayden checked, Dec 13).
+* VERIFIED: 2027 KBO draft 110 picks: 87 high school, 22 college (4 early), 1 other
+  (마이데일리 2026-09-21); 1,280 applicants (엑스포츠뉴스 2026-09-22).
 * PLACEHOLDER: tie-break inning, called-game margins, outcome base rates, steal and error rates.
 
 ## Tuning loop

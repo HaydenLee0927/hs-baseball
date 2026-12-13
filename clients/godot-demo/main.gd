@@ -56,6 +56,7 @@ var detail_portrait: Portrait
 var roster_view: Control
 var season_view
 var scout_view
+var transfer_view
 var result_popup
 var save_popup
 var game_screen
@@ -270,7 +271,7 @@ func _build_ui() -> void:
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 6)
 	titles.add_child(nav)
-	for v in [["roster", "선수단"], ["season", "시즌"], ["scout", "스카우트"]]:
+	for v in [["roster", "선수단"], ["season", "시즌"], ["scout", "스카우트"], ["transfer", "전학"]]:
 		var b := _toggle(v[1], _set_view.bind(v[0]), true)
 		nav.add_child(b)
 		view_buttons[v[0]] = b
@@ -331,6 +332,10 @@ func _build_ui() -> void:
 	scout_view.build(self)
 	scout_view.hide()
 	views.add_child(scout_view)
+	transfer_view = preload("res://transfer_view.gd").new()
+	transfer_view.build(self)
+	transfer_view.hide()
+	views.add_child(transfer_view)
 	result_popup = preload("res://result_popup.gd").new()
 	add_child(result_popup)
 	result_popup.build(self)
@@ -517,12 +522,15 @@ func _render() -> void:
 		group_buttons[g].button_pressed = (g == group)
 	all_auto_button.button_pressed = state["roster"].all(func(p): return p["auto"])
 	for v in view_buttons:
-		view_buttons[v].button_pressed = {"roster": roster_view, "season": season_view, "scout": scout_view}[v].visible
+		view_buttons[v].button_pressed = {"roster": roster_view, "season": season_view, "scout": scout_view,
+			"transfer": transfer_view}[v].visible
 	_render_timeline()
 	if season_view.visible:
 		season_view.refresh()
 	if scout_view.visible:
 		scout_view.refresh()
+	if transfer_view.visible:
+		transfer_view.refresh()
 	var players := _players()
 	if _find(selected_id).is_empty() or _find(selected_id)["is_pitcher"] != (group == "pitcher"):
 		selected_id = players[0]["id"] if players.size() else ""
@@ -793,6 +801,7 @@ func _set_view(v: String) -> void:
 	roster_view.visible = v == "roster"
 	season_view.visible = v == "season"
 	scout_view.visible = v == "scout"
+	transfer_view.visible = v == "transfer"
 	_render()
 
 
@@ -868,7 +877,8 @@ func _on_advance() -> void:
 
 ## Skip from the season calendar (프로스피식): advance week by week without
 ## watching until the chosen week comes up. Stops early on a ceremony (draft,
-## graduation, freshmen) or a new decision, so nothing is decided by default.
+## graduation, freshmen), a new decision, or stove-league news (the window
+## opens, a school calls one of our players), so nothing is decided by default.
 func _skip_to(target: int) -> void:
 	if busy or target <= int(state["week"]):
 		return
@@ -884,7 +894,7 @@ func _skip_to(target: int) -> void:
 		if reply.is_empty():
 			break
 		n += 1
-		if reply.get("ceremony") != null or reply.get("decisions", []).size():
+		if reply.get("ceremony") != null or reply.get("decisions", []).size() or reply.get("transfer_alerts", []).size():
 			break
 	busy = false
 	_log("[color=#1f6f8b][b]▶▶ %d주 진행[/b][/color]" % n)
@@ -1129,6 +1139,29 @@ func _run_automation() -> void:
 			var ps: Array = scout_view.data.get("prospects", [])
 			if int(args["pick"]) < ps.size():
 				scout_view.selected_prospect = ps[int(args["pick"])]["id"]
+	if args.get("view", "") == "transfer":
+		# --tweeks=N: N weeks into the stove league; --tside=market; --tpick=N;
+		# --ttalk: talk to the picked player (first promise) and play that week
+		_set_view("transfer")
+		if args.has("tweeks"):
+			while int(state["week"]) < int(transfer_view.data.get("first_week", 30)) + int(args["tweeks"]):
+				_advance()
+				result_popup.close()
+		transfer_view.side = args.get("tside", "mine")
+		transfer_view.refresh()
+		var rows: Array = transfer_view._rows()
+		var pick := int(args.get("tpick", "0"))
+		if pick < rows.size():
+			transfer_view.selected = rows[pick]["id"]
+			if args.has("ttalk"):
+				var keys: Array = transfer_view.data["promises_keep" if transfer_view.side == "mine" else "promises_recruit"].keys()
+				_call({"cmd": "transfer_plan", "actions": [{"kind": "interview", "id": rows[pick]["id"], "offer": [keys[0]]}]})
+				_advance()
+				result_popup.close()
+		transfer_view.refresh()
+		if args.has("toffer"):        # tick a promise box, as before a talk
+			transfer_view.offer = {args["toffer"]: true}
+			transfer_view._render()
 	if args.has("save"):
 		_call({"cmd": "save", "slot": args["save"]})
 	if args.has("load"):
