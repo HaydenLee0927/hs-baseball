@@ -177,7 +177,8 @@ class AlumniReturn:
         pos = g.position if rng.random() < 0.5 else rng.choice(POSITIONS)
         p = generate_player(rng, position=pos, con=con, name=random_name(rng, g.name[0]))
         p.family_id, p.origin = g.family_id, kind
-        if rng.random() < 0.5:           # arm action often runs in the family
+        # arm action often runs in the family (but a lefty submariner stays a near-myth)
+        if rng.random() < 0.5 and not (p.throws == "L" and g.arm_slot == "under"):
             p.arm_slot = g.arm_slot
         return p
 
