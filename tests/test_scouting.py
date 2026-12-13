@@ -222,3 +222,25 @@ def test_old_save_gets_the_newer_legends():
     new_years = [sc.arrival[s.legend_id] for s in sc.seeds if s.legend_id not in old]
     assert min(new_years) > max(before.values())
     assert set(Counter(new_years).values()) == {3}
+
+
+def test_legends_keep_coming_after_the_written_list():
+    from hsb.legends import LAST_WRITTEN_OFFSET
+    eng = _engine(2)
+    sc = eng.hooks.scouting
+    first = eng.world.start_year + 1
+    names = {}
+    for offset in range(LAST_WRITTEN_OFFSET + 1, LAST_WRITTEN_OFFSET + 31):
+        sc._make_class(eng, first + offset)
+        legends = [p for p in sc.prospects if p.legend_id]
+        assert len(legends) == 3 and sum(p.elite for p in legends) == 1
+        names[offset] = sorted(p.player.name for p in legends)
+    # Same superstars in another save; schools still differ per world seed.
+    other = _engine(3)
+    sc3 = other.hooks.scouting
+    sc3._make_class(other, first + LAST_WRITTEN_OFFSET + 5)
+    assert sorted(p.player.name for p in sc3.prospects if p.legend_id) == names[LAST_WRITTEN_OFFSET + 5]
+    # Making the same class again (a reload) adds nobody.
+    n = len(sc.seeds)
+    sc._make_class(eng, first + LAST_WRITTEN_OFFSET + 30)
+    assert len(sc.seeds) == n

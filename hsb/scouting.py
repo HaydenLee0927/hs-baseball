@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 from .calendar import CALENDAR
 from .constitution import Constitution, roll_constitution
 from .hooks import Event, LegendSeed, freshman_target
-from .legends import LEGEND_SEEDS
+from .legends import LAST_WRITTEN_OFFSET, LEGEND_SEEDS, PER_CLASS, generated_seeds
 from .player import POSITIONS, Player, generate_player
 
 if TYPE_CHECKING:
@@ -261,8 +261,33 @@ class MapScouting:
             pool = [m for m in self.schools if m.region == s.region] or self.schools
             self.legend_school[s.legend_id] = rng.choice(pool).id
 
+    def _add_generated_legends(self, engine: "Engine", enroll_year: int) -> None:
+        """Past the hand-written list, top each class up to three legends,
+        one elite, from legends.generated_seeds. Their schools come from a
+        world-seeded RNG of their own, so reloads cannot move them."""
+        if not getattr(self, "default_seeds", True):
+            return
+        offset = enroll_year - (engine.world.start_year + 1)
+        if offset <= LAST_WRITTEN_OFFSET:
+            return
+        have = {s.legend_id for s in self.seeds}
+        arriving = [s for s in self.seeds if self.arrival.get(s.legend_id) == enroll_year]
+        gen = [s for s in generated_seeds(offset) if s.legend_id not in have]
+        if not any(s.elite for s in arriving):
+            pick = [s for s in gen if s.elite][:1]
+        else:
+            pick = []
+        pick += [s for s in gen if not s.elite][:max(0, PER_CLASS - len(arriving) - len(pick))]
+        rng = random.Random(f"legends:{engine.world.seed}:gen:{offset}")
+        for s in pick:
+            self.seeds.append(s)
+            self.arrival[s.legend_id] = enroll_year
+            pool = [m for m in self.schools if m.region == s.region] or self.schools
+            self.legend_school[s.legend_id] = rng.choice(pool).id
+
     def _make_class(self, engine: "Engine", enroll_year: int) -> None:
         self._add_new_legends(engine, enroll_year)
+        self._add_generated_legends(engine, enroll_year)
         rng = self.rng
         by_id = {m.id: m for m in self.schools}
         out: list[Prospect] = []
