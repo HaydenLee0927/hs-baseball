@@ -634,14 +634,9 @@ func _row(p: Dictionary) -> Control:
 			h.add_child(_stat_cell(p[k], d.get(k, 0.0), 44))
 	var fat := _label("%d" % roundi(p["fatigue"]), 15, WARN if p["fatigue"] > 55 else INK, bold_font if p["fatigue"] > 55 else null, 44)
 	h.add_child(fat)
-	var auto := _toggle("자동", _on_auto.bind(p["id"]))
-	auto.custom_minimum_size.x = 52
-	auto.button_pressed = p["auto"]
-	auto.tooltip_text = "켜면 수석코치가 육성 철학대로 매주 훈련을 고릅니다. 메뉴에서 직접 고르면 자동이 꺼집니다."
-	h.add_child(auto)
 	var opt := _plan_option(p)
 	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if p["auto"]:   # the coach's pick this week, shown muted so it never looks like the manager's own
+	if p["auto"]:   # "자동" is selected; muted so the coach's pick never looks like the manager's own
 		for st in ["font_color", "font_hover_color", "font_focus_color"]:
 			opt.add_theme_color_override(st, MUTED)
 	h.add_child(opt)
@@ -674,9 +669,9 @@ func _drill_short(key: String) -> String:
 func _plan_option(p: Dictionary) -> OptionButton:
 	var opt := OptionButton.new()
 	opt.fit_to_longest_item = false
-	opt.custom_minimum_size.x = 120
+	opt.custom_minimum_size.x = 160
 	opt.add_theme_font_override("font", body_font)
-	var keys := []
+	var keys := ["auto"]
 	var drills: Array = state["pitcher_drills"] if p["is_pitcher"] else state["hitter_drills"]
 	for k in drills:
 		if k == "pitch":
@@ -689,10 +684,13 @@ func _plan_option(p: Dictionary) -> OptionButton:
 	var current: String = plan["focus"]
 	if current == "pitch":
 		current = "pitch:" + ("" if plan["pitch"] == null else str(plan["pitch"]))
+	var coach_pick := _plan_text(p, current)
 	for i in keys.size():
 		var k: String = keys[i]
 		var text := ""
-		if k == "pitch:":
+		if k == "auto":
+			text = "자동 · " + coach_pick if p["auto"] else "자동 (코치에게 맡김)"
+		elif k == "pitch:":
 			text = "변화구: 코치에게 맡김"
 		elif k.begins_with("pitch:"):
 			var pk := k.substr(6)
@@ -701,10 +699,18 @@ func _plan_option(p: Dictionary) -> OptionButton:
 			text = _drill_short(k)
 		opt.add_item(text, i)
 		opt.set_item_metadata(i, k)
-		if k == current:
+		if k == ("auto" if p["auto"] else current):
 			opt.select(i)
 	opt.item_selected.connect(_on_plan_selected.bind(p["id"], opt))
 	return opt
+
+
+## The drill name as the menu shows it, for the coach's current pick.
+func _plan_text(p: Dictionary, current: String) -> String:
+	if current.begins_with("pitch:"):
+		var pk := current.substr(6)
+		return "변화구" if pk == "" else "변화구: " + PITCH_KO[pk]
+	return _drill_short(current)
 
 
 func _render_detail() -> void:
@@ -857,6 +863,9 @@ func _select(id: String) -> void:
 
 func _on_plan_selected(index: int, id: String, opt: OptionButton) -> void:
 	var key: String = opt.get_item_metadata(index)
+	if key == "auto":
+		_on_auto(id)
+		return
 	var msg := {"cmd": "assign", "player_id": id, "focus": key, "intensity": "normal"}
 	if key.begins_with("pitch:"):
 		msg["focus"] = "pitch"
@@ -870,7 +879,7 @@ func _on_plan_selected(index: int, id: String, opt: OptionButton) -> void:
 
 
 func _on_auto(id: String) -> void:
-	var reply := _call({"cmd": "auto", "player_id": id, "on": not _find(id)["auto"]})
+	var reply := _call({"cmd": "auto", "player_id": id, "on": true})
 	if not reply.is_empty():
 		state = reply["state"]
 	_render()
@@ -1178,9 +1187,14 @@ func _run_automation() -> void:
 			if opt.get_item_metadata(i) == parts[1]:
 				_on_plan_selected(i, p["id"], opt)
 		opt.free()
-	if args.has("manual"):   # --manual=ROW,ROW: take those rows off auto
+	if args.has("manual"):   # --manual=ROW,ROW: take those rows off auto (pick their current drill)
 		for r in args["manual"].split(","):
-			_on_auto(_players()[int(r)]["id"])
+			var mp: Dictionary = _players()[int(r)]
+			var mo := _plan_option(mp)
+			for i in mo.item_count:
+				if mo.get_item_metadata(i) == (("pitch:" + str(mp["plan"]["pitch"] if mp["plan"]["pitch"] != null else "")) if mp["plan"]["focus"] == "pitch" else mp["plan"]["focus"]):
+					_on_plan_selected(i, mp["id"], mo)
+			mo.free()
 	for i in int(args.get("weeks", "0")):
 		_advance()
 	if args.has("skip-to"):   # --skip-to=WEEK, as the season calendar's skip button
