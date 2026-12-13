@@ -64,6 +64,7 @@ var ceremony_view
 var event_view
 var career_view
 var coach_view
+var rival_view
 var settings_popup
 var decisions := []         # special-event decisions waiting for the manager
 var club := {}              # discipline, support, event options (bridge "events" minus decisions)
@@ -367,6 +368,9 @@ func _build_ui() -> void:
 	coach_view = preload("res://coach_view.gd").new()
 	add_child(coach_view)
 	coach_view.build(self)
+	rival_view = preload("res://rival_view.gd").new()
+	add_child(rival_view)
+	rival_view.build(self)
 	settings_popup = preload("res://settings_popup.gd").new()
 	add_child(settings_popup)
 	settings_popup.build(self)
@@ -825,7 +829,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev.pressed and not ev.echo and ev.keycode == KEY_S and ev.ctrl_pressed:
 		save_popup.open()
 		get_viewport().set_input_as_handled()
-	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not event_view.is_open() and not settings_popup.visible and not career_view.visible and not coach_view.visible and not busy:
+	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not event_view.is_open() and not settings_popup.visible and not career_view.visible and not coach_view.visible and not rival_view.visible and not busy:
 		_on_advance()
 		get_viewport().set_input_as_handled()
 
@@ -1079,6 +1083,33 @@ func _run_automation() -> void:
 			_advance()
 			result_popup.close()
 		coach_view.open()
+		for i in 8:
+			await get_tree().process_frame
+		_shot(args["shot"])
+		return
+	if args.has("rival"):   # --rival[=table] [--weeks=N]: the first rival school's panel
+		for i in int(args.get("weeks", "0")):
+			_advance()
+			result_popup.close()
+		var rows: Array = state["standings"].values()[0]
+		if args["rival"] == "table":   # --rival=table: the standings with their 정보 buttons
+			_set_view("season")
+			for i in 8:
+				await get_tree().process_frame
+			_shot(args["shot"])
+			return
+		rival_view.open(rows.filter(func(r): return not r["is_user"])[0]["id"])
+		for i in 8:
+			await get_tree().process_frame
+		_shot(args["shot"])
+		return
+	if args.has("ace"):   # --ace: the first week result where the opponent rested its ace
+		for i in 52 * 3:
+			var r := _advance()
+			if r.get("box", []).any(func(b): return b.get("opp_ace_rested") != null):
+				_show_week(r)
+				break
+			result_popup.close()
 		for i in 8:
 			await get_tree().process_frame
 		_shot(args["shot"])

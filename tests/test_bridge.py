@@ -63,3 +63,18 @@ def test_bridge_auto_training_toggle():
     assert row(manual)["auto"] is False
     assert row(back_on["state"])["auto"] is True
     assert not any(r["auto"] for r in all_off["state"]["roster"])
+
+
+def test_bridge_rival_panel_and_rested_ace_field():
+    cmds = [{"cmd": "state"}, {"cmd": "rival", "id": "none"}]
+    proc = subprocess.run([sys.executable, "-m", "hsb.bridge", "--seed", "3"], cwd=ROOT,
+                          input="".join(json.dumps(c) + "\n" for c in cmds),
+                          capture_output=True, text=True, timeout=60)
+    st, bad = [json.loads(l) for l in proc.stdout.splitlines()]
+    rid = next(r["id"] for rows in st["standings"].values() for r in rows if not r["is_user"])
+    cmds = [{"cmd": "rival", "id": rid}]
+    proc = subprocess.run([sys.executable, "-m", "hsb.bridge", "--seed", "3"], cwd=ROOT,
+                          input="".join(json.dumps(c) + "\n" for c in cmds),
+                          capture_output=True, text=True, timeout=60)
+    r = json.loads(proc.stdout.splitlines()[0])
+    assert r["ok"] and r["rival"]["id"] == rid and "knowledge" in r["rival"] and r["rival"]["ace_note"]

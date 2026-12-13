@@ -38,6 +38,7 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "career"}          -> contract, this year's review so far, past reviews, job offers
     {"cmd": "career_choose", "offer": 0}   -> after a firing: take that school's offer
     {"cmd": "retire"}          -> end the manager's career (only ever the user's choice)
+    {"cmd": "rival", "id": "t012"}   -> a rival school's coach and what it knows about us
     {"cmd": "coaches"}         -> head coach, this year's candidates, budget, away guideline
     {"cmd": "hire_coach", "coach_id": "c004"}   -> hire a candidate (salary must fit the budget)
     {"cmd": "away_guideline", "small_ball": "less"}   -> less / normal / more bunts and steals
@@ -157,6 +158,7 @@ def box_score(g: GameResult, uid: str) -> dict:
                  {"name": g.home_name, "runs": g.line_score.get(g.home_id, []), "total": g.home_runs,
                   "is_user": home}],
         "batting": bat, "pitching": pit, "opponent_id": opp,
+        "opp_ace_rested": next((n for tid, n in g.rested_aces if tid == opp), None),
     }
 
 
@@ -468,6 +470,12 @@ def handle(session: Session, msg: dict) -> dict:
         session.autosave()
         return {"career_news": career_news(engine, news), "events": engine.hooks.events.view(engine),
                 "state": {**state(engine), "ironman": session.ironman}}
+    if cmd == "rival":
+        ai = engine.hooks.opponent_ai
+        team = engine.world.team(msg["id"])
+        if team.is_user or not hasattr(ai, "view"):
+            return {"error": "no rival info"}
+        return {"rival": ai.view(engine, team)}
     if cmd == "coaches":
         return {"coaches": engine.coaching.view(engine)}
     if cmd == "hire_coach":

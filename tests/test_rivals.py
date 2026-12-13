@@ -185,3 +185,19 @@ def test_sharper_coach_pulls_a_tiring_pitcher_sooner_and_old_saves_migrate():
     m = saves.MIGRATIONS[7](pickle.loads(pickle.dumps(eng)))
     assert all(t.coach_teaching > 0 for t in m.world.teams)
     m.advance_week()
+
+
+def test_rested_ace_is_recorded_and_rival_view_has_what_the_panel_shows():
+    from hsb.bridge import box_score
+    eng, user, rival = setup()
+    for p in rival.roster:
+        p.rest_until_day, p.resting, p.injury_weeks = 0, False, 0
+    ace = rival.roster and next(p for p in rival.roster if p.id == auto_plan(rival).rotation[0])
+    side = __import__("hsb.game", fromlist=["_Side"])._Side
+    assert side(rival, 400, "normal", True, gp=GamePlan(hold_ace=True)).rested_ace == ace.name
+    assert side(rival, 400, "normal", False, gp=GamePlan(hold_ace=True)).rested_ace is None
+    assert side(rival, 400, "normal", True, gp=GamePlan()).rested_ace is None
+    g = eng.play(rival, user, 401, allow_tie=True)
+    assert "opp_ace_rested" in box_score(g, user.id)
+    v = eng.hooks.opponent_ai.view(eng, rival)
+    assert 0 <= v["teaching"] <= 100 and 0 <= v["knowledge"] <= 100 and v["ace_note"]

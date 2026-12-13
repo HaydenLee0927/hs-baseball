@@ -74,6 +74,7 @@ class GameResult:
     pitching: dict[str, list[PitcherLine]] = field(default_factory=dict)
     batting: dict[str, list[BatLine]] = field(default_factory=dict)
     injuries: list[str] = field(default_factory=list)   # player ids hurt in this game
+    rested_aces: tuple[tuple[str, str], ...] = ()       # (team id, ace name) kept out by his coach
 
     @property
     def winner_id(self) -> str | None:
@@ -145,7 +146,10 @@ class _Side:
         self.is_home = is_home
         self.day = day
         self.plan = team.staff_plan or staff.auto_plan(team)
+        self.rested_ace: str | None = None  # the ace's name, when hold_ace kept him out today
+        normal = None
         if gp.hold_ace:
+            normal = staff.choose_starter(team, copy.copy(self.plan), day, league)
             self.plan = copy.copy(self.plan)
             self.plan.ace_in_league = False
         self.approach = approach            # how this side pitches when on defense
@@ -162,6 +166,8 @@ class _Side:
         self.lines: list[PitcherLine] = []
         self.pitchers: dict[str, Player] = {}
         self._bring_in(staff.choose_starter(team, self.plan, day, league))
+        if normal is not None and normal.id != self.pitcher.id:
+            self.rested_ace = normal.name
 
     def _bring_in(self, p: Player) -> None:
         self.lines.append(PitcherLine(p.id, p.name))
@@ -518,6 +524,7 @@ def play_game(home: Team, away: Team, rng: random.Random, day: int = 0,
         errors={away.id: a.errors, home.id: h.errors},
         pitching={home.id: h.lines, away.id: a.lines},
         batting={home.id: list(h.bat.values()), away.id: list(a.bat.values())},
+        rested_aces=tuple((x.team.id, x.rested_ace) for x in (h, a) if x.rested_ace),
     )
     for side in (h, a):
         _aftermath(side, day, rng, result)

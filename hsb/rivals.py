@@ -123,6 +123,24 @@ class RivalAI(ScoutingReportAI):
                 t.coach_teaching += 0.1 * (goal - t.coach_teaching)
                 t.coach_sense = min(0.95, t.coach_sense + 0.02 * (1 - t.coach_sense))
 
+    def view(self, engine: "Engine", rival: "Team") -> dict:
+        """What the rival-school panel shows: the rival's head coach and how well it knows us."""
+        k = self.knowledge(engine, rival)
+        user = engine.world.user_team
+        saves = rival.coach_sense >= HOLD_ACE_SENSE
+        if not saves:
+            ace = "에이스를 아끼지 않는다"
+        elif k >= ACE_FOR_USER:
+            ace = "약한 팀 상대로는 에이스를 아끼지만, 우리와는 에이스로 맞붙는다"
+        else:
+            ace = "약한 팀 상대로는 에이스를 아낀다"
+        seen = [y for y in self.met.get(rival.id, []) if y > engine.world.year - MEETING_YEARS]
+        return {"id": rival.id, "name": rival.name, "region": rival.region, "group": rival.group,
+                "teaching": round(rival.coach_teaching * 100), "game_sense": round(rival.coach_sense * 100),
+                "knowledge": round(k * 100), "meetings": len(seen),
+                "same_group": rival.group == user.group, "ace_note": ace,
+                "studies_starter": k >= GRIND_FROM, "pitch_around": round(MAX_PITCH_AROUND * k)}
+
     @staticmethod
     def expected_starter(user: "Team", day: int, league: bool) -> "Player":
         """Who the user would start by his rotation and the rest rule. A one-game

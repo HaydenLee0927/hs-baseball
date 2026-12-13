@@ -145,6 +145,17 @@
 
 스크린샷: `godot --path . -- --seed=5 --coach [--weeks=N] --shot=out.png`
 
+## 라이벌 학교와 에이스 아끼기
+
+- **시즌** 탭 주말리그 순위표의 `정보` 를 누르면 그 학교 팝업이 열립니다: 감독의 지도력·용병술(S~G 등급 + 수치), 에이스를 아끼는 성향(약한 팀 상대로만 아끼고, 우리를 잘 알면 우리와는 에이스로 붙음), 우리 팀을 얼마나 파악했는지(등급 + 말), 최근 2년 맞대결 횟수, 우리 선발·장타자 대비 여부. 엔진 쪽 `RivalAI.view`, 브리지 `{"cmd": "rival", "id": ...}`.
+- 경기 결과 창 맨 위에 상대가 에이스를 아끼고 나온 경기는 "OO고는 에이스를 아꼈다 (이름 결장)" 한 줄이 붙습니다 (`box` 의 `opp_ace_rested`, 엔진 `GameResult.rested_aces`).
+
+![라이벌 정보](screenshots/rival.png)
+![순위표 정보 버튼](screenshots/rival-table.png)
+![에이스 아낌](screenshots/ace-rested.png)
+
+스크린샷: `godot --path . -- --seed=3 --rival[=table] --weeks=12 --shot=out.png`, `--seed=3 --ace --shot=out.png`
+
 ## 그림 교체 (도트 → 다른 화풍)
 
 엔진(브리지)은 초상화의 **부위 번호** 만 보냅니다: `{"skin": "12", "hair": "30", "eyes": "1", "mouth": "2", "cap": "0"}`.

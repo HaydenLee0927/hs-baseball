@@ -85,6 +85,9 @@ func _game(b: Dictionary) -> Control:
 	var called := " (콜드)" if b["called"] else ""
 	head.add_child(m._label("vs %s  %d : %d%s" % [b["opponent"], b["us"], b["them"], called], 20, m.INK, m.title_font))
 
+	if b.get("opp_ace_rested") != null:
+		v.add_child(m._label("%s는 에이스를 아꼈다 (%s 결장)" % [b["opponent"], b["opp_ace_rested"]], 14, m.DIRT, m.bold_font))
+
 	# line score
 	var n := 9
 	for r in b["line"]:

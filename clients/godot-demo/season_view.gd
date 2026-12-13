@@ -76,7 +76,7 @@ func refresh() -> void:
 func _table() -> void:
 	for c in table_box.get_children():
 		c.queue_free()
-	var cols := [["순위", 44], ["학교", 0], ["승", 40], ["패", 40], ["무", 40], ["득점", 50], ["실점", 50], ["승률", 56]]
+	var cols := [["순위", 44], ["학교", 0], ["승", 40], ["패", 40], ["무", 40], ["득점", 50], ["실점", 50], ["승률", 56], ["", 56]]
 	var hr := HBoxContainer.new()
 	for c in cols:
 		var l: Label = m._label(c[0], 13, m.MUTED, m.bold_font, c[1])
@@ -101,6 +101,22 @@ func _table() -> void:
 			if cols[j][1] == 0:
 				l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			h.add_child(l)
+		if r["is_user"]:
+			h.add_child(Control.new())
+			h.get_child(-1).custom_minimum_size.x = 56
+		else:
+			var info := Button.new()
+			info.text = "정보"
+			info.flat = true
+			info.add_theme_font_override("font", m.bold_font)
+			info.add_theme_font_size_override("font_size", 13)
+			info.add_theme_color_override("font_color", m.DIRT)
+			for st in ["normal", "hover", "pressed", "focus"]:
+				info.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+			info.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			info.custom_minimum_size.x = 56
+			info.pressed.connect(m.rival_view.open.bind(r["id"]))
+			h.add_child(info)
 		table_box.add_child(row)
 		table_box.add_child(m._rule())
 	var note: Label = m._label("조 상위권 학교가 전국대회에 나갑니다 (대회마다 조별 2~3개교, 새봄배는 명성 상위 32개교, 무궁기는 전 학교).", 13, m.MUTED)
