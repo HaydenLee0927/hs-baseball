@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://clyxrqffcwn2o"
-path="res://.godot/imported/pitcher_set_L_us.png-74ef6244447e39b88a799e80dc1193a9.ctex"
+uid="uid://4024nplw3wqo"
+path="res://.godot/imported/batter_R_them.png-fc1438982d8c0938db7606f456b006bd.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/pixel/game/pitcher_set_L_us.png"
-dest_files=["res://.godot/imported/pitcher_set_L_us.png-74ef6244447e39b88a799e80dc1193a9.ctex"]
+source_file="res://art/pixel/game/batter_R_them.png"
+dest_files=["res://.godot/imported/batter_R_them.png-fc1438982d8c0938db7606f456b006bd.ctex"]
 
 [params]
 

@@ -77,7 +77,10 @@
 - **작전 타임**: 득점권 찬스(공격: 강공/번트/도루), 수비 위기나 투구수 95개 이상(그대로/고의4구/투수 교체)에서 멈춥니다. 나머지는 수석코치가 지침대로 진행합니다.
 - 주말 리그: 6회 이후 접전만 멈추고, 대부분 하이라이트(득점, 장타, 9회 이후)만 보여줘 1분 안팎. 전국대회: 1회부터 멈추고 더 많이 보여줍니다.
 - 오른쪽 아래 **x1/x2/x4** 속도, **작전까지 ▶▶** 는 다음 작전 타임까지 건너뜁니다.
-- 스프라이트는 `tools/make_game_sprites.py` 로 만든 임시 도트입니다 (`art/pixel/game/`). 같은 이름의 그림으로 바꾸면 됩니다.
+- 스프라이트 원본은 `art-src/pixel/game/*.aseprite` 이고, 게임은 거기서 내보낸 `art/pixel/game/` 을 읽습니다 (아래 **도트 그림 편집 (Aseprite)**). 처음 원본은 `tools/make_game_sprites.py` 가 뼈대(관절 각도)로 그린 임시 도트입니다. 동작마다 프레임을 가로로 이어 붙인 한 장입니다: 투구 15프레임(80x92, 3D 뼈대를 중계 카메라 각도로 투영, 8번 착지 · 10번 릴리스), 타자 14프레임(44x40, 투수와 같은 3D 뼈대, 대기 0-1 · 준비 2-4 · 스윙 5-13, 8번이 임팩트), 야수·주자 5프레임(대기 + 달리기 4). 프레임 수·칸 크기·프레임 시간·착지/릴리스/임팩트 프레임은 Aseprite 파일에서 정하고, 게임은 내보낸 JSON 을 따라갑니다.
+- 연출: 투수 스트라이드 때 흙먼지, 공 잔상, 타격 순간 히트스톱(0.08초)과 화면 흔들림·불꽃, 포수 미트 소리 대신 작은 흔들림, 타구 낙하 지점 흙먼지. 모든 도트는 같은 픽셀 격자(320x180을 정수 3배)로 그립니다.
+
+![투구 애니메이션](screenshots/game-pitch.gif)
 
 ![투구](screenshots/game-pitch.png)
 ![타구](screenshots/game-field.png)
@@ -146,12 +149,48 @@
 엔진(브리지)은 초상화의 **부위 번호** 만 보냅니다: `{"skin": "12", "hair": "30", "eyes": "1", "mouth": "2", "cap": "0"}`.
 `portrait.gd` 가 `art/<화풍>/<부위>/<번호>.png` 를 겹쳐 그립니다.
 
-- 지금 그림은 `tools/make_pixel_parts.py` 로 만든 32x32 임시 도트입니다.
+- 지금 그림은 32x32 임시 도트이고, 원본은 `art-src/pixel/portrait.aseprite` 입니다 (부위마다 그룹, 번호마다 레이어).
 - 새 화풍은 `art/anime/` 에 같은 이름으로 그림을 넣고 `portrait.gd` 의 `ART_STYLE` 만 바꾸면 됩니다. 없는 부위는 건너뛰므로 조금씩 채워도 됩니다.
 - 얼굴·피부·머리는 가족(`family_id`) 기준이라 졸업생의 동생이나 아들은 닮아 보입니다.
 
 스크린샷 자동 촬영 (문서용):
 `godot --path . -- --weeks=4 --group=pitcher --select=2 --tab=1 --shot=out.png`
+
+## 도트 그림 편집 (Aseprite)
+
+도트 그림의 원본은 Aseprite 파일입니다. Aseprite 로 고치고 저장한 뒤, 게임용 PNG 를 다시 내보냅니다.
+
+| 원본 (`art-src/pixel/`) | 내보낸 파일 (`art/pixel/`) |
+| --- | --- |
+| `game/pitcher_over.aseprite` 등 투구폼 4개 | `game/pitcher_over_{R,L}_{us,them}.png` + `game/pitcher_over.json` |
+| `game/batter.aseprite` | `game/batter_{R,L}_{us,them}.png` + `game/batter.json` |
+| `game/catcher` · `fielder` · `runner` · `umpire.aseprite` | `game/<이름>[_us/_them].png` + json |
+| `portrait.aseprite` (그룹 = 부위, 레이어 = 번호) | `<부위>/<번호>.png` |
+
+**노트북(Windows)에서 고치는 순서**
+
+1. 처음 한 번: `pip install pillow`
+2. Aseprite 에서 `clients\godot-demo\art-src\pixel\game\pitcher_over.aseprite` 같은 파일을 열어 고치고 저장 (Ctrl+S).
+3. 명령 프롬프트에서:
+   ```
+   cd <저장소 폴더>\clients\godot-demo
+   python tools/export_art.py
+   ```
+   바뀐 파일만 다시 씁니다. `--check` 는 쓰지 않고 오래된 파일만 알려줍니다.
+4. Godot 으로 돌아가면 그림이 자동으로 다시 들어옵니다. 원본(.aseprite)과 내보낸 파일을 같이 커밋합니다.
+
+내보내기에는 Aseprite 가 필요 없습니다 (`tools/ase.py` 가 파일을 직접 읽습니다). 그래서 Aseprite 가 없는 컴퓨터나 자동 검사에서도 같은 결과가 나옵니다.
+
+**그릴 때 규칙**
+
+- **우투·우타, 우리 학교 색으로만 그립니다.** 좌투·좌타는 좌우 반전으로, 상대 팀은 팀 색을 바꿔서 자동으로 만듭니다. 팀 색은 정확히 이 두 색이어야 바뀝니다: 모자·번호 `#1f5c3a` → `#283e78`, 어두운 부분 `#144028` → `#1a2854` (`tools/export_art.py` 의 `TEAM_COLORS`; 팀 색 음영을 늘리려면 여기에 한 쌍 추가).
+- **태그와 프레임 시간이 게임 동작입니다.** 투수: `stride`(앞발 착지, 흙먼지), `release`(공이 손을 떠남). 타자: `stance`(대기), `load`(준비), `swing`, `contact`(임팩트). 야수·주자: `idle`, `run`. 프레임을 늘리거나 줄여도 태그만 맞으면 게임이 따라갑니다. 투수의 프레임 시간(Frame Properties)이 그대로 투구 템포이고, 타자는 임팩트 이후 프레임 시간만 씁니다 (임팩트 프레임 시간 = 히트스톱).
+- **슬라이스 = 기준점.** 투수 파일의 `hand`(릴리스 때 손, 공이 여기서 출발)와 `stride_foot`(착지한 발) 슬라이스를 손·발이 바뀌면 옮겨 줍니다. 슬라이스 가운데 점을 씁니다.
+- 캔버스 크기가 한 프레임 크기입니다. 컬러 모드는 RGB 를 권장하고, 레이어 블렌드는 Normal 만 됩니다 (숨긴 레이어는 내보내지 않으니 밑그림 레이어는 숨겨 두면 됩니다).
+- 초상화는 `portrait.aseprite` 의 레이어를 켜고 꺼서 조합을 미리 봅니다. 켜짐/꺼짐과 상관없이 레이어마다 따로 내보냅니다. 새 번호는 그룹 안에 레이어를 추가하고 이름을 번호로 짓습니다.
+- `tools/make_game_sprites.py`, `tools/make_pixel_parts.py` 는 처음 임시 원본을 만든 스크립트입니다. 이미 있는 .aseprite 는 덮어쓰지 않습니다 (`--force` 를 주면 손으로 고친 것이 사라집니다).
+
+**Aseprite 라이선스**: 소스를 직접 빌드해 개인적으로 쓰는 것은 EULA 가 허용하고, 그걸로 그린 그림은 그린 사람 것이라 게임에 넣어 팔아도 됩니다. 단, 빌드한 Aseprite 실행 파일은 저장소에 올리거나 남에게 주면 안 됩니다.
 
 ## 인트로 / 새 게임 흐름
 
