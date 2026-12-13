@@ -259,8 +259,6 @@ class TransferMarket(Protocol):
 
 def transfer_ban_weeks(to_team: "Team") -> int:
     """Weeks a transfer sits out under the rules in rules.py."""
-    if len(to_team.roster) < rules.SMALL_ROSTER_EXCEPTION:
-        return 0
     return rules.TRANSFER_BAN_WEEKS
 
 
