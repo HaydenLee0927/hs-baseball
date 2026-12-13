@@ -131,7 +131,11 @@ class AlumniReturn:
     """A graduate's younger brother enrolls a few years later, or much later his son.
 
     The kid shares the family name, family_id and part of the constitution.
+    A son can come only in a window of years, so that relatives stay a small
+    share of each class instead of growing every year with the alumni list.
     """
+
+    SON_WINDOW_YEARS = 5      # son_after_years .. +4: about 1 graduate in 5 has a son
 
     def __init__(self, sibling_chance: float = 0.06, son_chance: float = 0.04,
                  son_after_years: int = 25):
@@ -146,7 +150,8 @@ class AlumniReturn:
             if 1 <= gap <= 3 and not g.sibling_done and rng.random() < self.sibling_chance:
                 g.sibling_done = True
                 out.append((g.school_id, self._relative(g, rng, "sibling")))
-            elif gap >= self.son_after_years and not g.son_done and rng.random() < self.son_chance:
+            elif (self.son_after_years <= gap < self.son_after_years + self.SON_WINDOW_YEARS
+                  and not g.son_done and rng.random() < self.son_chance):
                 g.son_done = True
                 out.append((g.school_id, self._relative(g, rng, "son")))
         return out
@@ -323,10 +328,21 @@ class NoEvents:
 class ProCareerModel(Protocol):
     def season_line(self, g: "GraduateRecord", rng: random.Random) -> dict[str, Any]: ...
 
+    def retired(self, g: "GraduateRecord") -> bool: ...
+
 
 class SimpleProCareer:
     """Default: one rough stat line per pro year, from overall and potential.
-    No pro-league sim, per the design decision."""
+    No pro-league sim, per the design decision. A career ends after
+    MAX_SEASONS, or when he spends RELEASED_AFTER straight seasons in 2군."""
+
+    MAX_SEASONS = 15
+    RELEASED_AFTER = 3
+
+    def retired(self, g: "GraduateRecord") -> bool:
+        s = g.pro_seasons
+        last = [x["level"] for x in s[-self.RELEASED_AFTER:]]
+        return len(s) >= self.MAX_SEASONS or (len(last) == self.RELEASED_AFTER and set(last) == {"2군"})
 
     def season_line(self, g: "GraduateRecord", rng: random.Random) -> dict[str, Any]:
         yrs = len(g.pro_seasons)

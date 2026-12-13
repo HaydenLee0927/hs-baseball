@@ -36,7 +36,7 @@ from .team import Team
 from .policies import AutoCoach
 from .staff import PitchingPlan, auto_plan
 from .training import Assignment, end_of_week, game_experience, grow_body, train_week
-from .world import GraduateRecord, World, create_world
+from .world import GraduateRecord, World, create_world, reputation_at
 
 LEAGUE_DAY = 5   # weekend league games are on Saturday (weekday 5)
 
@@ -583,9 +583,10 @@ class Engine:
         """End of school year: reputation, pro seasons, grades up, freshmen in."""
         w = self.world
         self._update_reputation()
+        pro = self.hooks.pro_career
         for g in w.graduates:
-            if g.draft_round is not None:
-                g.pro_seasons.append(self.hooks.pro_career.season_line(g, self.rng))
+            if g.draft_round is not None and not pro.retired(g):
+                g.pro_seasons.append(pro.season_line(g, self.rng))
         w.year += 1
         w.week = 0
         for team in w.teams:
@@ -627,9 +628,15 @@ class Engine:
             skip = max(h["rounds"].values(), default=0) - 5
             for tid, r in h["rounds"].items():
                 best_rounds[tid] = max(best_rounds.get(tid, 0), r - max(0, skip))
+        perf: dict[str, float] = {}
         for t in w.teams:
             pcts = [w.standings[lg][t.group].records.get(t.id) for lg in ("league1", "league2")]
             league = sum(r.pct for r in pcts if r) / 2
             tourney = min(1.0, max(0, best_rounds.get(t.id, 0)) / 4)
-            perf = 0.5 * league + 0.5 * tourney
-            t.reputation = max(0.02, min(0.98, t.reputation + 0.2 * (perf - t.reputation)))
+            perf[t.id] = 0.5 * league + 0.5 * tourney
+        # The year is judged by national rank, so the spread of reputations stays
+        # as it started instead of sinking (most schools win no tournament rounds).
+        ranked = sorted(w.teams, key=lambda t: (perf[t.id], t.reputation))
+        for i, t in enumerate(ranked):
+            target = reputation_at((i + 0.5) / len(ranked))
+            t.reputation = max(0.02, min(0.98, t.reputation + 0.2 * (target - t.reputation)))
