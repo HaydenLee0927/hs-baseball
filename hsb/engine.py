@@ -238,10 +238,14 @@ class Engine:
         """Event settings, e.g. set_event_options(bullying=False) turns the bullying event off."""
         self.hooks.events.set_options(**options)
 
-    @staticmethod
-    def _check_budget(total: float) -> None:
-        if not 0 <= total <= COACH_HOURS_PER_WEEK:
-            raise ValueError(f"coach hours must add up to 0-{COACH_HOURS_PER_WEEK:g} a week")
+    def coach_hours(self) -> float:
+        """Weekly coach hours: 10 plus what the head coach adds (extra_hours)."""
+        head = self.coaching.head
+        return COACH_HOURS_PER_WEEK + (head.extra_hours if head else 0.0)
+
+    def _check_budget(self, total: float) -> None:
+        if not 0 <= total <= self.coach_hours():
+            raise ValueError(f"coach hours must add up to 0-{self.coach_hours():g} a week")
 
     def coach_hours_away(self) -> float:
         """Coach hours not spent at practice this week (scouting + observation)."""
@@ -252,7 +256,9 @@ class Engine:
         """Share of the week's training this team actually gets."""
         f = self.spec.training_days
         if team.is_user:
-            f *= 1 - SCOUTING_TRAINING_COST * self.coach_hours_away() / COACH_HOURS_PER_WEEK
+            # the head coach's extra hours are free: only hours beyond them cost practice
+            away = max(0.0, self.coach_hours_away() - (self.coaching.head.extra_hours if self.coaching.head else 0.0))
+            f *= 1 - SCOUTING_TRAINING_COST * away / COACH_HOURS_PER_WEEK
         return f
 
     def _observe(self, report: WeekReport) -> None:

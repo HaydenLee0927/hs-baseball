@@ -93,6 +93,11 @@ class Coach:
         return AUTO_EFFICIENCY[0] + AUTO_EFFICIENCY[1] * self.teaching
 
     @property
+    def extra_hours(self) -> float:
+        """Weekly coach hours he adds for scouting and transfers: 0 ... 3 by 지도력."""
+        return float(round(3 * self.teaching))
+
+    @property
     def tired_pull(self) -> float:
         """When he notices a tiring pitcher in a game he runs alone (manager: 0.75)."""
         return TIRED_PULL - 0.12 * (1 - self.game_sense)
@@ -102,7 +107,7 @@ class Coach:
                 "philosophy": self.philosophy, "philosophy_ko": PHILOSOPHY_KO[self.philosophy],
                 "teaching": round(self.teaching * 100), "game_sense": round(self.game_sense * 100),
                 "background": self.background, "background_ko": BACKGROUND_KO[self.background],
-                "salary": self.salary, "years": self.years, "alumni": self.alumni_of is not None}
+                "extra_hours": self.extra_hours, "salary": self.salary, "years": self.years, "alumni": self.alumni_of is not None}
 
 
 def market_salary(c: Coach) -> int:

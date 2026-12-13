@@ -158,3 +158,18 @@ def test_v6_saves_get_a_head_coach_and_rivals():
     assert isinstance(migrated.coaching, CoachingStaff) and migrated.coaching.head is not None
     assert isinstance(migrated.hooks.opponent_ai, RivalAI)
     migrated.advance_week()
+
+
+def test_head_coach_adds_free_weekly_hours():
+    eng = Engine.new(seed=3)
+    head = eng.coaching.head
+    head.teaching = 1.0
+    assert head.extra_hours == 3 and eng.coach_hours() == 13
+    eng.set_scouting_hours(13)                       # over the old 10h cap
+    assert eng.training_factor(eng.world.user_team) < eng.spec.training_days
+    eng.set_scouting_hours(3)                        # the extra hours cost no practice
+    assert eng.training_factor(eng.world.user_team) == eng.spec.training_days
+    head.teaching = 0.0
+    assert eng.coach_hours() == 10
+    with pytest.raises(ValueError):
+        eng.set_scouting_hours(11)

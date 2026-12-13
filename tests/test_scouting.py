@@ -173,7 +173,7 @@ def test_bridge_scout_commands():
                           input="".join(json.dumps(c) + "\n" for c in cmds),
                           capture_output=True, text=True, timeout=60)
     view, planned, over, marked = [json.loads(l) for l in proc.stdout.splitlines()]
-    assert view["ok"] and len(view["schools"]) == 36 and view["hours"]["budget"] == 10
+    assert view["ok"] and len(view["schools"]) == 36 and view["hours"]["budget"] >= 10
     assert planned["hours"]["planned"] == 1 and planned["actions"] == [{"kind": "network"}]
     assert not over["ok"]
     assert sum(p["legend"] for p in marked["prospects"]) == 3

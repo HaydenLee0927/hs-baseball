@@ -171,7 +171,8 @@ func _render_hours() -> void:
 			n += 1
 	for i in int(h["budget"]) - n:
 		bar.add_child(_cell(m.GRASS))
-	var lost := roundi(60.0 * (h["budget"] - _hours_left()) / h["budget"])
+	var away: float = maxf(0.0, h["budget"] - _hours_left() - h.get("extra", 0))
+	var lost := roundi(60.0 * away / (h["budget"] - h.get("extra", 0)))
 	hours_box.add_child(m._label("면담 %d시간 · 스카우트 %d시간 · 훈련 %d시간 (훈련 효율 -%d%%)" % [h["planned"], h["scouting"], _hours_left(), lost], 13, m.INK))
 	if h["reserved"] > 0:
 		hours_box.add_child(m._label("약속으로 묶인 시간 %d시간 (개인 지도)" % h["reserved"], 12, m.WARN))

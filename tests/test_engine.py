@@ -320,6 +320,7 @@ def test_auto_training_toggle_per_player():
 
 def test_observation_reveals_traits_and_costs_training():
     eng = Engine.new(seed=10)
+    eng.coaching.head.teaching = 0.0       # no extra coach hours
     p = eng.world.user_team.roster[0]
     eng.set_observation(p.id, 6)
     with pytest.raises(ValueError):

@@ -195,7 +195,7 @@ def scout(engine: Engine) -> dict:
         if d["stage"] == "confirmed":
             d["look"] = look(sc.prospect(d["id"]).player)
     planned = sc.plan(engine, sc.actions)
-    v["hours"] = {"budget": COACH_HOURS_PER_WEEK, "planned": planned,
+    v["hours"] = {"budget": engine.coach_hours(), "extra": engine.coach_hours() - COACH_HOURS_PER_WEEK, "planned": planned,
                   "transfer": engine.transfer_hours,
                   "observation": sum(engine.observation_hours.values()),
                   "reserved": engine.reserved_hours()}
@@ -210,7 +210,7 @@ def transfers(engine: Engine) -> dict:
         p = engine.world.player(d["id"])
         d["look"] = look(p)
         d["season"] = season_line(engine, p.id, p.is_pitcher)
-    v["hours"] = {"budget": COACH_HOURS_PER_WEEK, "planned": tm.plan(engine, tm.actions),
+    v["hours"] = {"budget": engine.coach_hours(), "extra": engine.coach_hours() - COACH_HOURS_PER_WEEK, "planned": tm.plan(engine, tm.actions),
                   "scouting": engine.scouting_hours,
                   "observation": sum(engine.observation_hours.values()),
                   "reserved": engine.reserved_hours()}

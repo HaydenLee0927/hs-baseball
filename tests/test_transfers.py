@@ -33,6 +33,7 @@ def test_talks_only_in_the_window():
 
 def test_talks_share_the_coach_hour_budget(at_window):
     eng = fresh(at_window)
+    eng.coaching.head.teaching = 0.0       # no extra coach hours
     mine = [p.id for p in eng.world.user_team.roster if p.grade < 3]
     eng.set_transfer_actions([{"kind": "interview", "id": pid} for pid in mine[:3]])   # 9 h
     assert eng.coach_hours_away() == 9

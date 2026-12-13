@@ -126,6 +126,7 @@ func _coach_card(c: Dictionary, current: bool) -> Control:
 	stats.add_child(_stat("지도력", int(c["teaching"])))
 	stats.add_child(_stat("용병술", int(c["game_sense"])))
 	v.add_child(stats)
+	v.add_child(m._kv("주간 코치 시간", "+%d시간 (스카우트·전학용)" % int(c["extra_hours"])))
 	v.add_child(m._kv("연봉", "%s만원" % _won(c["salary"])))
 	if current:
 		v.add_child(m._kv("재임", "%d년째" % (int(c["years"]) + 1)))
