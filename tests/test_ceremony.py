@@ -14,7 +14,8 @@ def test_year_end_ceremonies():
         if c["kind"] == "draft":
             ours = {p.name for p in w.user_team.roster if p.grade == 3}
             assert {r["name"] for r in c["players"]} == ours
-            assert c["total"] == len(w.draft_results) and c["top"] is not None
+            assert c["total"] == 110 and c["top"] is not None      # the national board
+            assert sum(c["kinds"].values()) == 110
             picks = [r["pick"] for r in c["players"] if r["pick"] is not None]
             drafted += len(picks)
             assert picks == sorted(picks)         # called in draft order, undrafted last

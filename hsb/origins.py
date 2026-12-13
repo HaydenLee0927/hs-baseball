@@ -26,7 +26,8 @@ from .constitution import roll_constitution
 from .engine import Engine
 from .player import generate_player
 from .policies import AdaptiveCoach, AutoCoach
-from .world import GRADE_PLAN, SCHOOL_NAMES, World, create_world, develop
+from .team import class_size, grade_positions
+from .world import SCHOOL_NAMES, World, create_world, develop
 
 # Last week of the first-half weekend league: deadline of every first goal.
 FIRST_HALF_END = max(s.week for s in CALENDAR if s.event == "league1")
@@ -175,9 +176,9 @@ def offers(seed: int, manager: dict) -> list[dict]:
     result = []
     for i, (sit, tid) in enumerate(plan):
         s, t = SITUATIONS[sit], world.team(tid)
-        region = sorted(world.region_teams(t.region), key=lambda x: -x.strength())
+        region = sorted(world.group_teams(t.group), key=lambda x: -x.strength())
         result.append({"id": i, "situation": sit, "name": s["name"], "tagline": s["tagline"],
-                       "school": t.name, "region": t.region, "facts": s["facts"],
+                       "school": t.name, "region": t.region, "group": t.group, "facts": s["facts"],
                        "goal": s["goal"]["text"],
                        "players": len(t.roster),
                        "by_grade": [sum(p.grade == g for p in t.roster) for g in (1, 2, 3)],
@@ -213,10 +214,10 @@ def _reshape(team, s: dict, rng: random.Random) -> None:
     """Make the roster match the situation (situations without roster keys keep it)."""
     if "roster_quality" in s:
         q = s["roster_quality"]
-        sizes = s.get("grade_sizes") or {g: 7 + round(3 * q) for g in (1, 2, 3)}
+        sizes = s.get("grade_sizes") or {g: class_size(q) for g in (1, 2, 3)}
         team.roster = []
         for g, n in sizes.items():
-            for pos in GRADE_PLAN[:n]:
+            for pos in grade_positions(n):
                 p = generate_player(rng, grade=1, position=pos, quality=q)
                 develop(p, WEEKS_PER_YEAR * (g - 1), AdaptiveCoach(), rng)
                 p.grade, p.school_id = g, team.id
@@ -269,8 +270,8 @@ def goal_status(engine: Engine) -> dict | None:
         done = wins >= g["target"]      # wins can't be lost again
         progress = f"{wins} / {g['target']}승"
     else:   # rank in the region table of a league half, final at the deadline
-        table = w.standings.get(g["league"], {}).get(w.user_team.region)
-        ids = [t.id for t in w.region_teams(w.user_team.region)]
+        table = w.standings.get(g["league"], {}).get(w.user_team.group)
+        ids = [t.id for t in w.group_teams(w.user_team.group)]
         played = table is not None and uid in table.records
         rank = table.order(ids).index(uid) + 1 if played else len(ids)
         done = past_deadline and rank <= g["target"]

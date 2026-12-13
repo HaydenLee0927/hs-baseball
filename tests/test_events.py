@@ -52,7 +52,7 @@ def test_data_file_is_consistent():
     data = load_data()
     events = data["events"]
     real = [k for k, e in events.items() if e.get("trigger")]
-    assert len(real) == 9                                    # the nine designed events
+    assert len(real) == 8      # the nine designed events; 선수 빼가기 is now the transfer market
     roles = {"player", "senior", "junior", "rival", "school", "reason"}
 
     def check_effects(effects):

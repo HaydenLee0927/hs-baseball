@@ -103,8 +103,17 @@ func _draft(c: Dictionary) -> void:
 	title.text = "%d 신인 드래프트" % c["year"]
 	var top = c.get("top")
 	var sub := "전체 %d명 지명" % c["total"]
+	var kinds: Dictionary = c.get("kinds", {})
+	if kinds.size():
+		var parts := []
+		for k in ["고졸", "대졸", "얼리", "해외·독립"]:
+			if kinds.has(k):
+				parts.append("%s %d" % [k, kinds[k]])
+		sub += " (%s)" % " · ".join(parts)
 	if top != null:
 		sub += " · 전체 1순위 %s (%s, %s)" % [top["name"], top["school"], m.POS_KO.get(top["position"], top["position"])]
+	for a in c.get("alumni", []):   # our graduates drafted out of college
+		sub += "\n졸업생 %s, %s에서 %d라운드 지명 (전체 %d순위)" % [a["name"], a["college"], a["round"], a["pick"]]
 	subtitle.text = sub
 	var drafted: Array = c["players"].filter(func(p): return p["pick"] != null)
 	for p in c["players"]:

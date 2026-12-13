@@ -369,7 +369,7 @@ func _card(c: Dictionary) -> Control:
 	v.add_child(_gap(6))
 	var g: Array = c["by_grade"]
 	v.add_child(m._kv("부원", "%d명  (1·2·3학년 %d·%d·%d)" % [c["players"], g[0], g[1], g[2]]))
-	v.add_child(m._kv("지역 전력", "%s %d개 학교 중 %d위" % [c["region"], c["region_size"], c["strength_rank"]]))
+	v.add_child(m._kv("리그 전력", "%s %d개 학교 중 %d위" % [c.get("group", c["region"]), c["region_size"], c["strength_rank"]]))
 	var gr: Array = m._grade(c["reputation"] * 100)
 	v.add_child(m._kv("명성", gr[0]))
 	var sp := Control.new()
