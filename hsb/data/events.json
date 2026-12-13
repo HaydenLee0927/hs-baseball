@@ -6,13 +6,16 @@
     "options (manager's choices, each with effects), default (used if the manager does not choose).",
     "An event with no options is news: its effects apply when it happens.",
     "Placeholders: {player} {senior} {junior} {rival} {school} name the actors.",
-    "Effects ops are listed in events.py (EFFECTS). Support groups: school, alumni, parents."
+    "Effects ops are listed in events.py (EFFECTS). Support groups: school, alumni, parents.",
+    "incident: points taken off the yearly contract review (career.py) each time it happens;",
+    "serious_incident or more makes a mid-season firing possible when support is at dismissal_support."
   ],
   "settings": {
     "big_event_gap_weeks": 4,
     "start_discipline": 65,
     "start_support": {"school": 60, "alumni": 50, "parents": 55},
-    "dismissal_support": 10
+    "dismissal_support": 10,
+    "serious_incident": 6
   },
   "events": {
     "academics": {
@@ -69,6 +72,7 @@
 
     "bullying": {
       "title": "팀 내 괴롭힘",
+      "incident": 3,
       "toggle": "bullying",
       "trigger": "bullying",
       "params": {"discipline": 38, "character": 25, "still_discipline": 45},
@@ -104,6 +108,7 @@
 
     "team_discipline": {
       "title": "응원 문제로 징계",
+      "incident": 3,
       "trigger": "team_discipline",
       "params": {"discipline": 45},
       "per_year": 1,
@@ -268,6 +273,7 @@
 
     "arm_breakdown": {
       "title": "부상",
+      "incident": 2,
       "trigger": null,
       "text": [
         "{player}가 투구 도중 마운드에 주저앉았다. 팔꿈치 수술이 필요하다는 진단이다.",
@@ -280,6 +286,7 @@
 
     "coverup_exposed": {
       "title": "덮었던 일이 드러나다",
+      "incident": 10,
       "trigger": null,
       "text": [
         "{senior}의 과거 괴롭힘이 SNS에 올라왔다. 감독이 알고도 덮었다는 증언까지 나왔다.",
@@ -295,6 +302,7 @@
 
     "slush_audit": {
       "title": "감사 적발",
+      "incident": 10,
       "trigger": null,
       "text": [
         "교육청 감사에서 회계 밖 찬조금이 드러났다. 학교체육진흥법 위반, 원스트라이크 아웃이다.",
@@ -306,6 +314,7 @@
 
     "donor_scandal": {
       "title": "특혜 출전 논란",
+      "incident": 6,
       "trigger": null,
       "text": [
         "'후원자 지인 아들 특혜 출전' 기사가 났다. 학부모회가 해명을 요구한다.",

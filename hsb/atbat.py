@@ -14,12 +14,12 @@ from .player import Player
 
 # PLACEHOLDER per-PA baselines for an average matchup. Compare with real
 # Korean high-school stats and tune.
-BASE = {"K": 0.19, "BB": 0.095, "HBP": 0.025, "1B": 0.17, "2B": 0.045, "3B": 0.01, "HR": 0.0045}
+BASE = {"K": 0.19, "BB": 0.095, "HBP": 0.025, "1B": 0.166, "2B": 0.045, "3B": 0.01, "HR": 0.0045}
 
 # League-average inputs, usage-weighted (measured with `batch calibrate`).
 # Pitcher inputs come from Player.pitching_profile(); hitter inputs are ratings.
-CENTRE = {"miss": 35.4, "command": 37.0, "weak": 28.5,
-          "contact": 51.8, "power": 46.4, "eye": 47.8, "speed": 50.7, "defense": 46.0}
+CENTRE = {"miss": 42.8, "command": 41.9, "weak": 34.1,
+          "contact": 52.5, "power": 47.4, "eye": 47.9, "speed": 50.9, "defense": 46.8}
 
 # Hits taken away per PA for each point of team defense above average.
 DEFENSE_HIT_COEF = 0.0025
@@ -35,6 +35,8 @@ APPROACHES: dict[str, dict[str, float]] = {
     "attack": {"BB": 0.8, "HBP": 0.9, "1B": 1.04, "2B": 1.06, "HR": 1.12},
     # Work the corners vs a power lineup: more walks, fewer extra-base hits.
     "careful": {"BB": 1.25, "K": 1.03, "2B": 0.9, "HR": 0.72},
+    # Pitch around one scouted slugger (rivals.py): nothing good to hit, many walks.
+    "around": {"BB": 1.6, "1B": 0.85, "2B": 0.75, "3B": 0.8, "HR": 0.5},
 }
 
 

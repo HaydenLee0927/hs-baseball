@@ -346,6 +346,45 @@ def test_national_draft_board():
     assert not {c.player_id for c in gone} & set(picks)
 
 
+def _grad(year: int, i: int = 0):
+    from hsb.world import GraduateRecord
+    con = roll_constitution(random.Random(i))
+    return GraduateRecord(f"g{i}", "김선배", "s1", year, "P", 50.0, f"f{i}", con)
+
+
+def test_sons_come_only_in_a_window():
+    """Each graduate gets a few years' chances at a son, not one every year forever."""
+    from hsb.hooks import AlumniReturn
+    src, rng = AlumniReturn(sibling_chance=0.0), random.Random(3)
+    eng = Engine.new(seed=1)
+    eng.world.graduates = [_grad(2000, i) for i in range(2000)]
+    sons = sum(len(src.recruits(eng, y, rng)) for y in range(2001, 2060))
+    assert 0.12 < sons / 2000 < 0.25          # about 1 - 0.96**5 = 18%
+
+
+def test_pro_careers_end():
+    from hsb.hooks import SimpleProCareer
+    pro, rng, g = SimpleProCareer(), random.Random(1), _grad(2000)
+    g.draft_round = 1
+    while not pro.retired(g):
+        g.pro_seasons.append(pro.season_line(g, rng))
+    assert 1 <= len(g.pro_seasons) <= SimpleProCareer.MAX_SEASONS
+    g.pro_seasons = [{"level": "1군"}, {"level": "2군"}, {"level": "2군"}, {"level": "2군"}]
+    assert pro.retired(g)
+
+
+def test_reputation_spread_holds():
+    """Reputation follows national rank, so the country does not sink year after year."""
+    import statistics as st
+    from hsb.world import reputation_at
+    assert reputation_at(0.0) < reputation_at(0.5) < reputation_at(1.0)
+    eng = Engine.new(seed=2)
+    before = st.median(t.reputation for t in eng.world.teams)
+    for _ in range(3):
+        eng.run_year()
+    assert abs(st.median(t.reputation for t in eng.world.teams) - before) < 0.03   # was -0.05
+
+
 def test_auto_training_can_be_turned_back_on_and_off_keeps_the_drill():
     eng = Engine.new(seed=3)
     team = eng.world.user_team

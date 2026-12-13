@@ -117,15 +117,36 @@ def _who(p: Player | None) -> dict | None:
 
 
 # ---------------------------------------------------------------- one side
+@dataclass
+class GamePlan:
+    """One side's game-day changes from its defaults (all optional).
+
+    pitch_around: batter ids this side pitches around (atbat "around").
+    grind: pitcher ids this side's hitters work deep counts against (one more
+    pitch per plate appearance), to run a scouted ace's pitch count up.
+    tired_pull: pull a pitcher once his tired factor falls below this; a head
+    coach running the game alone may notice later (coaches.py).
+    """
+
+    pitch_around: frozenset[str] = frozenset()
+    grind: frozenset[str] = frozenset()
+    tired_pull: float = staff.TIRED_PULL
+
+
 class _Side:
     """Per-team state during a game."""
 
-    def __init__(self, team: Team, day: int, approach: str, league: bool, is_home: bool = False):
+    def __init__(self, team: Team, day: int, approach: str, league: bool, is_home: bool = False,
+                 gp: GamePlan | None = None):
+        gp = gp or GamePlan()
         self.team = team
         self.is_home = is_home
         self.day = day
         self.plan = team.staff_plan or staff.auto_plan(team)
         self.approach = approach            # how this side pitches when on defense
+        self.pitch_around = gp.pitch_around
+        self.grind = gp.grind
+        self.tired_pull = gp.tired_pull
         self.lineup = team.lineup()
         self.defense = team.defense(self.lineup)
         self.errors = 0                     # errors this side made in the field
@@ -168,7 +189,7 @@ class _Side:
         at_limit = line.pitches >= rules.PITCH_LIMIT_PER_DAY
         tired = tired_factor(self.pitcher, line.pitches)
         if not at_limit and not staff.should_pull(self.plan, self.pitcher, line.pitches,
-                                                   line.runs, tired):
+                                                   line.runs, tired, self.tired_pull):
             return
         nxt = staff.choose_reliever(self.team, self.plan, self.day, set(self.pitchers), inning, lead)
         if nxt is None and at_limit:
@@ -378,8 +399,10 @@ def _half_inning(bat: _Side, field_: _Side, inning: int, rng: random.Random,
             continue
         bases_before, outs_before = [_who(b) for b in bases], outs
         ctx = PAContext(tired=tired_factor(pitcher, pline.pitches),
-                        defense=field_.defense, approach=field_.approach)
+                        defense=field_.defense,
+                        approach="around" if batter.id in field_.pitch_around else field_.approach)
         outcome, n_pitches = plate_appearance(pitcher, batter, ctx, rng)
+        n_pitches += pitcher.id in bat.grind
         pline.pitches += n_pitches
         if outcome == "OUT" and rng.random() < error_chance(field_.defense):
             outcome = "ROE"                        # reached on error: runners move like a single
@@ -442,14 +465,17 @@ def _mercy(inning: int, lead: int) -> bool:
 def play_game(home: Team, away: Team, rng: random.Random, day: int = 0,
               allow_tie: bool = False, home_approach: str = "normal",
               away_approach: str = "normal", tie_after: int = 12,
-              observer: GameObserver | None = None) -> GameResult:
+              observer: GameObserver | None = None,
+              plans: dict[str, GamePlan] | None = None) -> GameResult:
     """Simulate one game and apply its aftermath (rest days, fatigue, injuries).
 
     allow_tie: league games may end tied after `tie_after` innings.
     Knockout games keep going (with the tie-break) until someone wins.
+    plans: team id -> GamePlan, for a side that changes its defaults today.
     """
-    h = _Side(home, day, home_approach, league=allow_tie, is_home=True)
-    a = _Side(away, day, away_approach, league=allow_tie)
+    plans = plans or {}
+    h = _Side(home, day, home_approach, league=allow_tie, is_home=True, gp=plans.get(home.id))
+    a = _Side(away, day, away_approach, league=allow_tie, gp=plans.get(away.id))
     if observer is not None:
         observer.event({"type": "game_start", "home": home.name, "away": away.name,
                         "home_id": home.id, "away_id": away.id, "league": allow_tie,

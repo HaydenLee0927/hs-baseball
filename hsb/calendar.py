@@ -8,7 +8,8 @@ The rhythm follows the 2026 Korean high-school season (unofficial sources,
 see the design report "연간 대회 일정"): weekend league first half from early
 March, five national knockout tournaments between March and August woven
 around the two league halves (the last one open to every school), the draft
-in late September, transfers in September-October, winter training, graduation.
+in late September, transfers in September-October, winter training, graduation,
+then the contract review (재계약 평가).
 """
 from __future__ import annotations
 
@@ -81,6 +82,7 @@ def _build() -> list[WeekSpec]:
     while len(weeks) < 49:
         add("offseason", "동계 훈련", None, 1.1)                         # Nov - Feb
     add("graduation", "졸업식", "graduation")
+    add("offseason", "재계약 평가", "contract_review")                    # the principal's verdict
     while len(weeks) < WEEKS_PER_YEAR:
         add("offseason", "새 학년 준비")
     assert len(weeks) == WEEKS_PER_YEAR
