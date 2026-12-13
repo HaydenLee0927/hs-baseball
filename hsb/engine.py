@@ -96,12 +96,33 @@ class Engine:
 
     def set_auto(self, player_id: str, on: bool = True) -> None:
         """Turn auto training (the head coach's philosophy) on or off for one player.
-        Off: he follows his own assignment, or the team plan, again."""
+        Off: he keeps this week's auto drill as his own plan until the manager
+        changes it, so turning auto off never changes his menu by itself."""
         if on:
             self.user_plan.pop(player_id, None)
             self.auto_players.add(player_id)
-        else:
+        elif self.is_auto(player_id):
+            team = self.world.user_team
+            p = next(p for p in team.roster if p.id == player_id)
+            a = self._assignment(team, p)
             self.auto_players.discard(player_id)
+            self.user_plan[player_id] = a
+
+    def is_auto(self, player_id: str) -> bool:
+        """True when the head coach picks this player's drill each week."""
+        if player_id in self.auto_players:
+            return True
+        return player_id not in self.user_plan and self.user_default is None
+
+    def set_all_auto(self, on: bool = True) -> None:
+        """Team-wide switch: every player on auto training, or every player
+        keeps this week's drill as his own plan."""
+        if on:
+            self.clear_plans()
+            self.auto_players.clear()
+        else:
+            for p in self.world.user_team.roster:
+                self.set_auto(p.id, False)
 
     def set_coach_philosophy(self, philosophy: str) -> None:
         """The head coach's training philosophy for auto training:
@@ -437,6 +458,8 @@ class Engine:
                             "son": "alumni_return"}.get(p.origin, p.origin)
                     report.events.append(Event(kind, f"{w.team(team_id).name}: {p.name} 입학 예정 ({p.origin})",
                                                team_id, p.id))
+        n = len(w.incoming.get(w.user_team_id, []))
+        report.events.append(Event("recruit", f"신입생 {n}명 입학 확정 (3월 입학)", w.user_team_id))
         scout = self.hooks.scouting
         if hasattr(scout, "after_commit"):
             report.events += scout.news
