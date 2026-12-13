@@ -211,11 +211,7 @@ func _render_plan() -> void:
 func _render_rule() -> void:
 	_clear(rule_box)
 	var b: Dictionary = data["ban"]
-	var l: Label
-	if b["weeks"] == 0:
-		l = m._label("우리 학교 등록 %d명 (%d명 미만): 데려온 선수는 %s." % [b["roster"], b["limit"], b["until"]], 13, m.INK)
-	else:
-		l = m._label("우리 학교 등록 %d명 (%d명 이상): 데려온 선수는 %d주 출장정지, %s 출전." % [b["roster"], b["limit"], b["weeks"], b["until"]], 13, m.INK)
+	var l: Label = m._label("전학생은 학교 규모와 상관없이 %d주 출장정지, %s 출전." % [b["weeks"], b["until"]], 13, m.INK)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rule_box.add_child(l)
 	if b["lost_weeks"] > 0:
