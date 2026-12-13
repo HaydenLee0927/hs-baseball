@@ -17,11 +17,22 @@ SUPINATION_PITCHES = ("slider", "curve", "cutter")       # 외회전형이 잘 �
 PRONATION_PITCHES = ("sinker", "changeup", "splitter")   # 내회전형이 잘 익힘
 ALL_PITCHES = SUPINATION_PITCHES + PRONATION_PITCHES
 
-# Arm slot (투구폼). Assumed split for high-school pitchers: mostly three-quarter
-# and over-the-top, few sidearm and submarine. Side and under arms are tougher
-# on same-side hitters and easier for opposite-side hitters (see atbat.py).
+# Arm slot (투구폼), split by throwing hand. About a quarter of pitchers are
+# lefties (MLB: lefties face 25-29% of PAs since 2002). Korean pro and high-school
+# staffs have a sidearm or two each, true submariners are rare, a lefty sidearm
+# is a curiosity and a lefty submariner is almost unheard of. So lefties keep a
+# 0.2% under weight, about one in the whole country every four classes.
+# Side and under arms are tougher on same-side hitters (see atbat.py).
 ARM_SLOTS = ("over", "three_quarter", "side", "under")
-ARM_SLOT_WEIGHTS = (25, 60, 10, 5)
+ARM_SLOT_WEIGHTS = {"R": (18, 66, 13, 3), "L": (22, 73.8, 4, 0.2)}
+LEFTY_PITCHER_SHARE = 0.25
+
+# Who throws left, by position: no lefty catchers or infielders (Hayden's rule,
+# 1B included), outfielders as before. A lefty thrower who bats right is all but
+# unheard of: he bats left too, save one in a thousand.
+LEFTY_THROW_SHARE = {"P": LEFTY_PITCHER_SHARE, "C": 0.0, "1B": 0.0, "2B": 0.0, "3B": 0.0, "SS": 0.0,
+                     "LF": 0.22, "CF": 0.22, "RF": 0.22}
+LEFTY_BATS_RIGHT_SHARE = 0.001
 
 POSITIONS = ("P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF")
 
@@ -249,11 +260,13 @@ def generate_player(rng: random.Random, grade: int = 1, position: str | None = N
     height = con.height_final_cm * progress
     weight = 52 + (height - 165) * 0.6 + con.frame * 10 + rng.gauss(0, 3)
     p = Player(id=new_id(rng), name=name or random_name(rng), grade=grade, position=position,
-               throws="L" if rng.random() < 0.22 else "R",
+               throws="L" if rng.random() < LEFTY_THROW_SHARE[position] else "R",
                bats="L" if rng.random() < 0.3 else "R",
                con=con, height_cm=height, weight_kg=weight)
+    if p.throws == "L":
+        p.bats = "R" if rng.random() < LEFTY_BATS_RIGHT_SHARE else "L"
     p.family_id = new_id(rng, "f")
-    p.arm_slot = rng.choices(ARM_SLOTS, weights=ARM_SLOT_WEIGHTS)[0]
+    p.arm_slot = rng.choices(ARM_SLOTS, weights=ARM_SLOT_WEIGHTS[p.throws])[0]
 
     p.velocity = min(p.velocity_cap() - rng.uniform(4, 12), 118 + 18 * pot + rng.gauss(0, 3))
     p.stuff = 18 + 22 * pot + rng.gauss(0, 5)
