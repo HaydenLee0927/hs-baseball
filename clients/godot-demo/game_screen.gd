@@ -371,23 +371,16 @@ class Stage extends Node2D:
 	const BASES := [Vector2(160, 168), Vector2(216, 134), Vector2(160, 104), Vector2(104, 134)]
 	const FIELDERS := [Vector2(160, 140), Vector2(160, 176), Vector2(222, 126), Vector2(192, 108),
 		Vector2(128, 108), Vector2(98, 126), Vector2(70, 62), Vector2(160, 40), Vector2(250, 62)]
-	# sprite strips from tools/make_game_sprites.py (frame sizes and key frames must match)
-	const PITCHER_SIZE := Vector2(80, 92)
 	const PITCHER_AT := Vector2(122, 86)
-	const STRIDE_FRAME := 8
-	const RELEASE_FRAME := 10
-	# seconds per pitcher frame at x1
-	# pose to pose: hold the set and the top of the leg lift, then whip through
-	# stride -> release in a few quick frames (as in pixel baseball games like 야구9단)
-	const PITCH_TIMES := [0.3, 0.05, 0.05, 0.06, 0.08, 0.2, 0.04, 0.04, 0.05, 0.03, 0.07, 0.05, 0.08, 0.08, 0.12]
-	const RELEASE_HAND := {"over": Vector2(40, 23), "three_quarter": Vector2(51, 24),
-		"side": Vector2(63, 35), "under": Vector2(66, 48)}   # printed by make_game_sprites.py
-	const STRIDE_FOOT := Vector2(40, 68)
-	const BATTER_SIZE := Vector2(44, 40)
-	const CONTACT_FRAME := 8
-	const SMALL_SIZE := Vector2(10, 14)
 	var mode := "broadcast"
 	var tex := {}
+	# Sprite strips exported from art-src/*.aseprite by tools/export_art.py. Each
+	# has a JSON with what the Aseprite file says: frame size, frame durations
+	# (ms), tags (pitcher: stride, release; batter: stance, load, swing, contact;
+	# fielder/runner: idle, run) and slice points (pitcher: hand, stride_foot).
+	var meta := {}
+	var pm := {}               # current pitcher's sheet
+	var bm := {}               # batter sheet
 	var speed := 1.0
 	var skipping := func(): return false   # set by the screen: "작전까지" skips animation
 	var pitcher_key := "pitcher_three_quarter_R_us"
@@ -420,6 +413,25 @@ class Stage extends Node2D:
 		rng.seed = 7
 		for i in 420:
 			crowd.append([Vector2(rng.randi_range(0, W), rng.randi_range(2, 44)), rng.randi_range(0, 4)])
+		pm = _meta("pitcher_" + pitcher_slot)
+		bm = _meta("batter")
+
+	func _meta(name: String) -> Dictionary:
+		if not meta.has(name):
+			var path := "res://art/pixel/game/%s.json" % name
+			meta[name] = (load(path) as JSON).data if ResourceLoader.exists(path) else {}
+		return meta[name]
+
+	func _size(m: Dictionary) -> Vector2:
+		return Vector2(m["frame_size"][0], m["frame_size"][1])
+
+	func _tag(m: Dictionary, tag: String) -> Array[int]:   # [from, to]
+		return [int(m["tags"][tag][0]), int(m["tags"][tag][1])]
+
+	## A slice point of the pitcher sheet, mirrored for left-handers.
+	func _pitcher_point(name: String) -> Vector2:
+		var p := Vector2(pm["points"][name][0], pm["points"][name][1])
+		return PITCHER_AT + (p if pitcher_right else Vector2(_size(pm).x - 1 - p.x, p.y))
 
 	func _t(key: String) -> Texture2D:
 		if not tex.has(key):
@@ -435,6 +447,7 @@ class Stage extends Node2D:
 		pitcher_slot = e["pitcher"].get("arm_slot", "three_quarter")
 		pitcher_right = hand == "R"
 		pitcher_key = "pitcher_%s_%s_%s" % [pitcher_slot, hand, field_team]
+		pm = _meta("pitcher_" + pitcher_slot)
 		batter_right = e["batter"]["bats"] == "R"
 		batter_key = "batter_%s_%s" % [e["batter"]["bats"], bat_team]
 		catcher_key = "catcher_" + field_team
@@ -475,20 +488,26 @@ class Stage extends Node2D:
 
 	## Pitcher's delivery up to the release frame; the batter waggles, then loads.
 	func wind_up() -> void:
-		for f in RELEASE_FRAME + 1:
+		var stride: int = _tag(pm, "stride")[0]
+		var stance := _tag(bm, "stance")
+		var loading := _tag(bm, "load")
+		for f in _tag(pm, "release")[0] + 1:
 			pitcher_frame = f
-			if f >= 6:
-				batter_frame = mini(4, 2 + (f - 6))   # load while the pitcher strides
+			if f >= stride - 2:
+				batter_frame = mini(loading[1], loading[0] + f - (stride - 2))   # load while the pitcher strides
 			else:
-				batter_frame = int(anim_time * 3) % 2
-			if f == STRIDE_FRAME:
-				_puff(PITCHER_AT + (STRIDE_FOOT if pitcher_right else Vector2(PITCHER_SIZE.x - 1 - STRIDE_FOOT.x, STRIDE_FOOT.y)), 5, 24)
+				batter_frame = stance[0] + int(anim_time * 3) % (stance[1] - stance[0] + 1)
+			if f == stride:
+				_puff(_pitcher_point("stride_foot"), 5, 24)
 			queue_redraw()
-			await _hold(PITCH_TIMES[f])
+			await _hold(pm["durations_ms"][f] / 1000.0)
 
 	func pitch_ball(sec: float, call: String) -> void:
-		var hand: Vector2 = RELEASE_HAND[pitcher_slot]
-		var from := PITCHER_AT + (hand if pitcher_right else Vector2(PITCHER_SIZE.x - 1 - hand.x, hand.y))
+		var from := _pitcher_point("hand")
+		var release: int = _tag(pm, "release")[0]
+		var last := int(pm["frames"]) - 1
+		var swing := _tag(bm, "swing")
+		var contact: int = _tag(bm, "contact")[0]
 		var to := Vector2(160 + (randf_range(-6, 6) if call == "ball" else randf_range(-2, 2)), 70)
 		var swings: bool = call in ["swing", "foul", "inplay", "bunt"]
 		var steps := maxi(1, int(sec * 60))
@@ -501,33 +520,34 @@ class Stage extends Node2D:
 			if trail.size() > 5:
 				trail.pop_front()
 			# follow-through plays out under the ball flight
-			pitcher_frame = mini(14, RELEASE_FRAME + 1 + int(t * 4))
-			if swings and t > 0.55:
-				batter_frame = 5 + mini(3, int((t - 0.55) / 0.45 * 3.99))
+			pitcher_frame = mini(last, release + 1 + int(t * 4))
+			if swings and t > 0.55:   # reach the contact frame as the ball arrives
+				var n: int = contact - swing[0]
+				batter_frame = swing[0] + mini(n, int((t - 0.55) / 0.45 * (n + 0.99)))
 			queue_redraw()
 			if sec > 0:
 				await get_tree().process_frame
 		trail = []
 		if call in ["inplay", "bunt", "foul"]:
-			batter_frame = CONTACT_FRAME
+			batter_frame = contact
 			ball = Vector2(-10, -10)
 			flash = 0.12
 			flash_at = to
 			queue_redraw()
-			await _hold(0.08)          # hit-stop
+			await _hold(bm["durations_ms"][contact] / 1000.0)          # hit-stop
 			shake = 3.0 if call == "inplay" else 1.5
 		elif call in ["strike", "swing"]:
 			flash = 0.08
 			flash_at = to + Vector2(2, 0)
 			shake = 1.0
 		if swings:
-			for f in range(CONTACT_FRAME + 1, 14):
+			for f in range(contact + 1, swing[1] + 1):
 				batter_frame = f
 				queue_redraw()
-				await _hold(0.05)
+				await _hold(bm["durations_ms"][f] / 1000.0)
 		else:
 			batter_frame = 0
-		pitcher_frame = 14
+		pitcher_frame = last
 		queue_redraw()
 
 	# ---- field view
@@ -640,6 +660,10 @@ class Stage extends Node2D:
 				draw_line(c + d * 0.5, c + d * 1.5, col)
 		draw_set_transform(Vector2.ZERO)
 
+	func _run_frame(m: Dictionary) -> int:
+		var run := _tag(m, "run")
+		return run[0] + int(anim_time * 12) % (run[1] - run[0] + 1)
+
 	func _frame(t: Texture2D, i: int, size: Vector2, at: Vector2) -> void:
 		if t:
 			draw_texture_rect_region(t, Rect2(at.round(), size), Rect2(Vector2(i * size.x, 0), size))
@@ -661,12 +685,12 @@ class Stage extends Node2D:
 		draw_rect(Rect2(154, 160, 12, 2), Color("#f6f1e6"))
 		_tex(_t("umpire"), Vector2(151, 50))
 		_tex(_t(catcher_key), Vector2(149, 58))
-		_frame(_t(batter_key), batter_frame, BATTER_SIZE, Vector2(164 if batter_right else 113, 37))
+		_frame(_t(batter_key), batter_frame, _size(bm), Vector2(164 if batter_right else 113, 37))
 		for i in trail.size() - 1:
 			draw_circle((trail[i] as Vector2).round(), ball_size * 0.7, Color(1, 1, 1, 0.15 + 0.12 * i))
 		if ball.x > 0:
 			draw_circle(ball.round(), ball_size, Color.WHITE)
-		_frame(_t(pitcher_key), pitcher_frame, PITCHER_SIZE, PITCHER_AT)
+		_frame(_t(pitcher_key), pitcher_frame, _size(pm), PITCHER_AT)
 
 	func _draw_field() -> void:
 		draw_rect(Rect2(0, 0, W, H), Color("#3f7a33"))
@@ -686,16 +710,17 @@ class Stage extends Node2D:
 		for b in BASES:
 			draw_rect(Rect2(b - Vector2(2, 2), Vector2(4, 4)), Color("#f6f1e6"))
 		var ft := _t("fielder_" + field_team)
+		var fm := _meta("fielder")
+		var rm := _meta("runner")
 		for i in FIELDERS.size():
 			var p: Vector2 = FIELDERS[i]
 			if i == chaser:
 				p = p.lerp(land, clampf(BASES[0].distance_to(ball) / maxf(1.0, BASES[0].distance_to(land)), 0, 1) * 0.8)
-			var run := 1 + int(anim_time * 12) % 4
-			_frame(ft, run if i == chaser else 0, SMALL_SIZE, p - Vector2(5, 13))
+			_frame(ft, _run_frame(fm) if i == chaser else 0, _size(fm), p - Vector2(5, 13))
 		var rt := _t("runner_" + bat_team)
 		for r in runners:
 			var moving: bool = (r["path"] as Array).size() > 1 and (r["pos"] as Vector2) != (r["path"] as Array)[-1]
-			_frame(rt, 1 + int(anim_time * 12) % 4 if moving else 0, SMALL_SIZE, (r["pos"] as Vector2) - Vector2(5, 13))
+			_frame(rt, _run_frame(rm) if moving else 0, _size(rm), (r["pos"] as Vector2) - Vector2(5, 13))
 		draw_circle((ball + Vector2(0, 1)).round(), 1.5, Color(0, 0, 0, 0.35))
 		draw_circle((ball - Vector2(0, ball_h)).round(), 2, Color.WHITE)
 

@@ -1,4 +1,5 @@
-"""Draw placeholder pixel sprites for the in-game screen into art/pixel/game/.
+"""Draw the placeholder pixel sprites for the in-game screen as Aseprite files
+in art-src/pixel/game/ (the source the game art is exported from).
 
 Bodies are about 4.5 heads tall. Players are drawn from a small 2D skeleton
 (joint angles) so an action can have many in-between frames. Each animated
@@ -11,19 +12,24 @@ sprite is a horizontal strip of equal frames:
     fielder_<team>.png, runner_<team>.png   5 frames, 10x14: idle, run 1-4
     catcher_<team>.png, umpire.png     single frame
 team = home colours of the user's school ("us") or the opponent ("them").
-Left-handers are the right-handed strips mirrored.
+Only the right-handed "us" version is drawn; tools/export_art.py mirrors it
+for left-handers and recolours it for the opponent.
 
 The pitcher is drawn at its on-screen size (no scaling in Godot), so every
 sprite shares one pixel grid.
 
-Run from clients/godot-demo:  python tools/make_game_sprites.py
+Run from clients/godot-demo:  python tools/make_game_sprites.py [--force]
+An existing .aseprite file is kept unless --force (it may hold hand edits).
 """
 import math
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-OUT = Path(__file__).resolve().parents[1] / "art" / "pixel" / "game"
+import ase
+
+SRC = Path(__file__).resolve().parents[1] / "art-src" / "pixel" / "game"
 OUTLINE = (34, 26, 20, 255)
 SKIN = (232, 190, 150, 255)
 WHITE = (246, 241, 230, 255)
@@ -324,17 +330,6 @@ def draw_pitcher(team, p, frame, trail=()):
     return outline(im)
 
 
-def release_points():
-    """Hand at release and front foot at landing, in sprite pixels (for game_screen.gd)."""
-    out = {}
-    for slot in SLOTS:
-        s = skeleton(pitch_poses(slot)[RELEASE_FRAME])
-        out[slot] = tuple(round(v) for v in project(s["rhand"])[0])
-    s = skeleton(pitch_poses("three_quarter")[STRIDE_FRAME])
-    out["stride_foot"] = tuple(round(v) for v in project(s["lfoot"])[0])
-    return out
-
-
 # ------------------------------------------------------------------ batter
 # Same skeleton, smaller, seen from the same camera. A right-handed batter
 # stands on the third-base side of the plate (screen right), side-on: chest
@@ -494,39 +489,52 @@ def umpire():
     return outline(im)
 
 
-def strip(frames):
+# ms per frame, saved as Aseprite frame durations. The pitcher's are the pose-to-pose
+# timing of the delivery: hold the set and the top of the leg lift, then whip
+# through stride -> release in a few quick frames (as in pixel baseball games
+# like 야구9단). The batter's stance/load frames are paced by the pitcher in
+# game_screen.gd; only the follow-through (after contact) uses its durations.
+PITCH_MS = [300, 50, 50, 60, 80, 200, 40, 40, 50, 30, 70, 50, 80, 80, 120]
+BATTER_MS = [333, 333, 100, 100, 100, 50, 50, 50, 80, 50, 50, 50, 50, 50]
+SMALL_MS = [200, 83, 83, 83, 83]
+
+
+def sprite(frames, ms, tags=(), points=()):
+    """One-layer Aseprite sprite. points: (name, frame, (x, y)) as 1x1 slices."""
     w, h = frames[0].size
-    sheet = Image.new("RGBA", (w * len(frames), h), (0, 0, 0, 0))
-    for i, f in enumerate(frames):
-        sheet.paste(f, (i * w, 0))
-    return sheet
-
-
-def save_both_hands(frames, name):
-    """Save the right-handed strip and its mirror (frame order kept)."""
-    strip(frames).save(OUT / name.format(hand="R"))
-    strip([f.transpose(Image.FLIP_LEFT_RIGHT) for f in frames]).save(OUT / name.format(hand="L"))
+    return ase.Sprite(w, h, [ase.Layer("body")], [{0: ase.Cel(0, 0, f)} for f in frames], list(ms),
+                      list(tags), [(name, [(f, x, y, 1, 1)]) for name, f, (x, y) in points])
 
 
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    n = 0
-    for team in TEAMS:
-        for slot in SLOTS:
-            poses = pitch_poses(slot)
-            hands = [skeleton(q)["rhand"] for q in poses]
-            frames = [draw_pitcher(team, p, i, hands[i - 2:i] if i in SMEAR_FRAMES else ())
-                      for i, p in enumerate(poses)]
-            save_both_hands(frames, f"pitcher_{slot}_{{hand}}_{team}.png")
-            n += 2
-        save_both_hands(batter_frames(team), f"batter_{{hand}}_{team}.png")
-        catcher(team).save(OUT / f"catcher_{team}.png")
-        strip(small_frames(team, False)).save(OUT / f"fielder_{team}.png")
-        strip(small_frames(team, True)).save(OUT / f"runner_{team}.png")
-        n += 5
-    umpire().save(OUT / "umpire.png")
-    print("wrote", n + 1, "sprites to", OUT)
-    print("game_screen.gd RELEASE_HAND / stride foot:", release_points())
+    force = "--force" in sys.argv
+    SRC.mkdir(parents=True, exist_ok=True)
+    team = "us"      # tools/export_art.py makes the opponent colours and the left-handers
+    out = {}
+    for slot in SLOTS:
+        poses = pitch_poses(slot)
+        hands = [skeleton(q)["rhand"] for q in poses]
+        frames = [draw_pitcher(team, p, i, hands[i - 2:i] if i in SMEAR_FRAMES else ())
+                  for i, p in enumerate(poses)]
+        hand = project(skeleton(poses[RELEASE_FRAME])["rhand"])[0]
+        foot = project(skeleton(poses[STRIDE_FRAME])["lfoot"])[0]
+        out[f"pitcher_{slot}"] = sprite(
+            frames, PITCH_MS, [("stride", STRIDE_FRAME, STRIDE_FRAME), ("release", RELEASE_FRAME, RELEASE_FRAME)],
+            [("hand", RELEASE_FRAME, tuple(round(v) for v in hand)),
+             ("stride_foot", STRIDE_FRAME, tuple(round(v) for v in foot))])
+    out["batter"] = sprite(batter_frames(team), BATTER_MS, [("stance", 0, 1), ("load", 2, 4), ("swing", 5, 13),
+                                                            ("contact", CONTACT_FRAME, CONTACT_FRAME)])
+    out["catcher"] = sprite([catcher(team)], [100])
+    out["fielder"] = sprite(small_frames(team, False), SMALL_MS, [("idle", 0, 0), ("run", 1, 4)])
+    out["runner"] = sprite(small_frames(team, True), SMALL_MS, [("idle", 0, 0), ("run", 1, 4)])
+    out["umpire"] = sprite([umpire()], [100])
+    for name, spr in out.items():
+        path = SRC / f"{name}.aseprite"
+        if path.exists() and not force:
+            print("kept", path.name, "(already exists; --force overwrites hand edits)")
+            continue
+        ase.write(path, spr)
+        print("wrote", path.name)
 
 
 if __name__ == "__main__":
