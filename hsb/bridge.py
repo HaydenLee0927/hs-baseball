@@ -5,6 +5,8 @@ line to stdin and reads one JSON reply per line from stdout:
 
     {"cmd": "state"}
     {"cmd": "assign", "player_id": "p1a2b", "focus": "pitch", "pitch": "slider"}
+    {"cmd": "auto", "player_id": "p1a2b", "on": true}   -> auto training on/off, new state
+    {"cmd": "auto_all", "on": true}   -> every player on auto (off: each keeps this week's drill)
     {"cmd": "advance"}         -> games, box scores, news, tournament, new state, and for
                                   special events "decisions", "notices" (omen / decision /
                                   event_result / follow-up, with kind) and "club"
@@ -101,6 +103,7 @@ def player_row(engine: Engine, p: Player) -> dict:
         # with throws this picks one of the 8 pitching-form sprites
         "arm_slot": getattr(p, "arm_slot", "three_quarter"),
         "plan": {"focus": a.focus, "intensity": a.intensity, "pitch": a.pitch},
+        "auto": engine.is_auto(p.id),   # the head coach picks the drill each week
     }
 
 
@@ -459,6 +462,12 @@ def handle(session: Session, msg: dict) -> dict:
         engine.set_assignment(msg["player_id"], Assignment(
             msg["focus"], msg.get("intensity", "normal"), msg.get("pitch")))
         return {}
+    if cmd == "auto":
+        engine.set_auto(msg["player_id"], bool(msg.get("on", True)))
+        return {"state": {**state(engine), "ironman": session.ironman}}
+    if cmd == "auto_all":
+        engine.set_all_auto(bool(msg.get("on", True)))
+        return {"state": {**state(engine), "ironman": session.ironman}}
     if cmd == "advance":
         session.goal_before = (origins.goal_status(engine) or {}).get("state")
         return week_reply(session, engine.advance_week())
