@@ -273,6 +273,10 @@ def test_arm_slots_split_and_side_arms_have_bigger_platoon():
     forms = Counter((p.throws, p.arm_slot) for p in (generate_player(rng, position="P") for _ in range(5000)))
     assert 0.2 < sum(v for (h, _), v in forms.items() if h == "L") / 5000 < 0.3
     assert forms[("L", "under")] < 10 < forms[("R", "under")]   # lefty submariners: almost never
+    fielders = [generate_player(rng, position=pos) for pos in ("C", "1B", "2B", "3B", "SS") for _ in range(400)]
+    assert all(p.throws == "R" for p in fielders)               # no lefty catchers or infielders
+    lefties = [p for p in (generate_player(rng) for _ in range(5000)) if p.throws == "L"]
+    assert sum(p.bats == "R" for p in lefties) < 5               # 좌투우타: all but never
     p = generate_player(random.Random(1), position="P")
     same, other = generate_player(random.Random(2), position="CF"), generate_player(random.Random(3), position="CF")
     same.bats, other.bats = p.throws, "L" if p.throws == "R" else "R"

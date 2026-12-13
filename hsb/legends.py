@@ -65,8 +65,8 @@ def generated_seeds(offset: int) -> list[LegendSeed]:
                 break
         pos = (rng.choice(ELITE_POSITIONS) if elite
                else rng.choices(list(POSITION_WEIGHTS), weights=list(POSITION_WEIGHTS.values()))[0])
-        throws = "L" if rng.random() < (LEFTY_PITCHER_SHARE if pos == "P" else 0.15 if pos in ("1B", "LF", "RF") else 0.0) else "R"
-        bats = "L" if rng.random() < 0.35 else "R"
+        throws = "L" if rng.random() < (LEFTY_PITCHER_SHARE if pos == "P" else 0.15 if pos in ("LF", "RF") else 0.0) else "R"
+        bats = "L" if throws == "L" or rng.random() < 0.35 else "R"
         con: dict[str, float | str] = {"potential": round(rng.uniform(0.96, 0.99) if elite
                                                           else rng.uniform(0.91, 0.95), 2)}
         if pos == "P":
