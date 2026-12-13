@@ -65,6 +65,17 @@ class GraduateRecord:
     son_done: bool = False
 
 
+REPUTATION_BETA = (2, 2.5)     # how reputation is spread over the country's schools
+_rep_rng = random.Random(0)
+_REP_QUANTILES = sorted(_rep_rng.betavariate(*REPUTATION_BETA) for _ in range(2001))
+
+
+def reputation_at(percentile: float) -> float:
+    """The reputation a school at this national percentile (0 worst, 1 best) has
+    in the starting spread, so ranking schools by results keeps that spread."""
+    return _REP_QUANTILES[round(max(0.0, min(1.0, percentile)) * (len(_REP_QUANTILES) - 1))]
+
+
 @dataclass
 class World:
     seed: int
@@ -162,7 +173,7 @@ def create_world(seed: int = 1, start_year: int = 2027, schools_per_region: int 
         for s_i in range(n):
             is_user = region == user_region and s_i == 0
             name = user_school_name if is_user else f"{names.pop()}고"
-            rep = user_reputation if is_user else rng.betavariate(2, 2.5)
+            rep = user_reputation if is_user else rng.betavariate(*REPUTATION_BETA)
             tid = new_id(rng, "t")
             t = make_team(rng, tid, name, region, rep)
             t.is_user = is_user

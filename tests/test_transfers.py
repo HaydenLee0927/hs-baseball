@@ -106,13 +106,11 @@ def test_promise_that_fits_his_values_beats_one_that_does_not(at_window):
 def test_ban_costs_more_spring_weeks_later_in_the_window(at_window):
     eng = fresh(at_window)
     big = max(eng.world.teams, key=lambda t: len(t.roster))
-    assert len(big.roster) >= rules.SMALL_ROSTER_EXCEPTION
     early = spring_weeks_lost(eng, big)
     eng.world.week = WINDOW[-1]
     assert spring_weeks_lost(eng, big) > early
     small = min(eng.world.teams, key=lambda t: len(t.roster))
-    if len(small.roster) < rules.SMALL_ROSTER_EXCEPTION:
-        assert spring_weeks_lost(eng, small) == 0
+    assert spring_weeks_lost(eng, small) == spring_weeks_lost(eng, big)   # no small-school exception
 
 
 def test_graduation_opens_a_spot():
