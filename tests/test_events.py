@@ -191,3 +191,19 @@ def test_bridge_choose_and_config():
     assert out["news"] and not out["events"]["decisions"]
     assert handle(s, {"cmd": "event_config", "bullying": False})["options"]["bullying"] is False
     assert set(handle(s, {"cmd": "events"})["support"]) == {"school", "alumni", "parents"}
+
+
+def test_bridge_notices_tell_omen_decision_and_default():
+    s = Session("", seed=1)
+    kinds = set()
+    for _ in range(80):
+        reply = handle(s, {"cmd": "advance"})
+        kinds |= {n["kind"] for n in reply["notices"]}
+        if reply["decisions"]:
+            break
+    assert {"omen", "decision"} <= kinds
+    assert "discipline" in reply["club"] and "decisions" not in reply["club"]
+    d = reply["decisions"][0]
+    reply = handle(s, {"cmd": "advance"})        # left open: the default is taken
+    res = [n for n in reply["notices"] if n["kind"] == "event_result" and n["event"] == d["event"]]
+    assert res and res[0]["defaulted"] and res[0]["choice"] == d["default"] and res[0]["title"] == d["title"]
