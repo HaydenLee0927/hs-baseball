@@ -24,6 +24,7 @@ import random
 from dataclasses import dataclass, field
 
 from .career import Career
+from .coaches import CoachingStaff
 from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec, is_quiet
 from .competitions import KnockoutResult, Standings, round_robin_rounds, run_knockout
 from .draft import go_to_college, run_draft
@@ -86,6 +87,8 @@ class Engine:
             self.hooks.scouting.setup(self)   # map, legends' schools: fixed per save
         self.career = Career()                         # contract, reviews, moving schools
         self.career.start(self)
+        self.coaching = CoachingStaff()                # head coach, candidates, away guidelines
+        self.coaching.start(self)
 
     @classmethod
     def new(cls, seed: int = 1, hooks: Hooks | None = None, **world_kwargs) -> "Engine":
@@ -133,6 +136,17 @@ class Engine:
         """The head coach's training philosophy for auto training:
         "velocity" (구속파), "control" (제구파), "fundamentals" (기본기파), "strength" (근력파)."""
         self.world.user_team.policy = AutoCoach(philosophy)
+
+    def hire_coach(self, coach_id: str) -> list[Event]:
+        """Hire one of this year's head-coach candidates (coaches.py). His salary
+        must fit the club's budget; the current head coach leaves."""
+        return self.coaching.hire(self, coach_id)
+
+    def set_away_guideline(self, small_ball: str) -> None:
+        """What the head coach does when the manager is away scouting:
+        "less" / "normal" / "more" bunts and steals. Pitching guidelines are
+        the pitching plan's (pitch targets, hook_runs, ace_in_league)."""
+        self.coaching.set_small_ball(small_ball)
 
     def set_team_plan(self, focus: str, intensity: str = "normal") -> None:
         """Default assignment for every user player without his own plan."""
@@ -310,6 +324,9 @@ class Engine:
             for p in team.roster:
                 d = days * player_factor(p) * self.hooks.events.training_factor(self, p) if team.is_user else days
                 cb = w.coach_bonus if team.is_user else 1.0
+                if team.is_user and self.coaching.head and (
+                        p.id in self.auto_players or (p.id not in self.user_plan and self.user_default is None)):
+                    cb *= self.coaching.head.auto_efficiency    # auto training is the head coach's work
                 if train_week(p, self._assignment(team, p), self.rng, days_factor=d, coach_bonus=cb) == "injury":
                     report.events.append(Event("injury", f"{p.name} 훈련 중 부상 ({p.injury_weeks}주)",
                                                team.id, p.id))
@@ -338,6 +355,8 @@ class Engine:
         # 3. special events
         report.events += self.hooks.events.on_week(self, spec, self.rng)
         report.events += self.career.on_week(self, spec)        # review, firing, offers
+        if hasattr(self.hooks.opponent_ai, "on_week"):          # rivals chase our recruits
+            report.events += self.hooks.opponent_ai.on_week(self, self.rng)
 
         # 4. recovery
         for team in w.teams:
@@ -386,10 +405,24 @@ class Engine:
 
         # The UI's in-game screen watches the user's games (set only while it is open).
         watcher = getattr(self, "game_observer", None)
-        watch = watcher is not None and (home.is_user or away.is_user)
+        user_game = home.is_user or away.is_user
+        obs = watcher if user_game else None
+        plans = {}
+        ai = self.hooks.opponent_ai
+        if user_game and hasattr(ai, "game_plan"):           # rivals adapt to the user's team
+            for t, opp in ((home, away), (away, home)):
+                if not t.is_user:
+                    gp = ai.game_plan(self, t, opp, day, allow_tie)
+                    if gp is not None:
+                        plans[t.id] = gp
+        if user_game and getattr(self.hooks.scouting, "away", False):
+            # The manager is at a middle-school tournament: the head coach runs
+            # the game from the guidelines; the live screen only watches.
+            user = home if home.is_user else away
+            obs, plans[user.id] = self.coaching.away_game(self, watcher)
         g = play_game(home, away, self.rng, day=day, allow_tie=allow_tie,
                       home_approach=approach(home, away), away_approach=approach(away, home),
-                      observer=watcher if watch else None)
+                      observer=obs, plans=plans)
         players = {p.id: p for t in (home, away) for p in t.roster}
         for lines in g.pitching.values():
             for line in lines:
@@ -398,6 +431,8 @@ class Engine:
             for bl in lines:
                 if bl.player_id in players:
                     game_experience(players[bl.player_id], self.rng, pa=bl.pa)
+        if hasattr(ai, "note_game") and user_game:
+            ai.note_game(self, g)
         self.results.append(g)
         self.career.note_game(self.world.user_team_id, g)
         add_game(self.world.season_stats, g)
@@ -567,6 +602,7 @@ class Engine:
         self._start_year()
         if hasattr(self.hooks.scouting, "new_year"):
             self.hooks.scouting.new_year(self)
+        report.events += self.coaching.new_year(self)
 
     def _start_year(self) -> None:
         w = self.world

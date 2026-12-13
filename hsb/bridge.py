@@ -38,6 +38,10 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "career"}          -> contract, this year's review so far, past reviews, job offers
     {"cmd": "career_choose", "offer": 0}   -> after a firing: take that school's offer
     {"cmd": "retire"}          -> end the manager's career (only ever the user's choice)
+    {"cmd": "coaches"}         -> head coach, this year's candidates, budget, away guideline
+    {"cmd": "hire_coach", "coach_id": "c004"}   -> hire a candidate (salary must fit the budget)
+    {"cmd": "away_guideline", "small_ball": "less"}   -> less / normal / more bunts and steals
+                                  when the head coach runs the games (manager away scouting)
     {"cmd": "quit"}
 
 Saves go to --saves-dir. Every advance also writes the "auto" slot (in ironman
@@ -464,6 +468,14 @@ def handle(session: Session, msg: dict) -> dict:
         session.autosave()
         return {"career_news": career_news(engine, news), "events": engine.hooks.events.view(engine),
                 "state": {**state(engine), "ironman": session.ironman}}
+    if cmd == "coaches":
+        return {"coaches": engine.coaching.view(engine)}
+    if cmd == "hire_coach":
+        news = engine.hire_coach(str(msg["coach_id"]))
+        return {"news": [e.text for e in news], "coaches": engine.coaching.view(engine)}
+    if cmd == "away_guideline":
+        engine.set_away_guideline(str(msg["small_ball"]))
+        return {"coaches": engine.coaching.view(engine)}
     if cmd == "saves":
         return {"slots": list_slots(session.saves_dir), "ironman": session.ironman}
     if cmd == "save":

@@ -30,6 +30,9 @@ DEFAULT_TARGET = {"starter": 100, "long": 60, "setup": 30, "closer": 25}
 WARMUP_FATIGUE = 2.0
 WARMUP_PITCHERS = 3      # how many bullpen arms get loose each game
 
+# Pull a pitcher once his tired factor (game.tired_factor) falls below this.
+TIRED_PULL = 0.75
+
 
 @dataclass
 class PitchingPlan:
@@ -106,8 +109,9 @@ def choose_reliever(team: "Team", plan: PitchingPlan, day: int, used: set[str],
     return rest[0] if rest else None
 
 
-def should_pull(plan: PitchingPlan, p: "Player", pitches: int, runs: int, tired: float) -> bool:
-    return (pitches >= plan.target(p.id) or runs >= plan.hook_runs or tired < 0.75)
+def should_pull(plan: PitchingPlan, p: "Player", pitches: int, runs: int, tired: float,
+                tired_pull: float = TIRED_PULL) -> bool:
+    return (pitches >= plan.target(p.id) or runs >= plan.hook_runs or tired < tired_pull)
 
 
 def warmup_arms(team: "Team", plan: PitchingPlan, day: int, used: set[str]) -> list["Player"]:
