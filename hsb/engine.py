@@ -18,6 +18,7 @@ created with the same seed plays out the same way (no rerolling).
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 import pickle
 import random
@@ -28,7 +29,7 @@ from .coaches import CoachingStaff
 from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec, is_quiet
 from .competitions import KnockoutResult, Standings, round_robin_rounds, run_knockout
 from .draft import go_to_college, run_draft
-from .game import GameResult, play_game
+from .game import GamePlan, GameResult, play_game
 from .hooks import AlumniReturn, Event, Hooks
 from .player import Player
 from .stats import add_game
@@ -329,7 +330,7 @@ class Engine:
             days = self.training_factor(team)
             for p in team.roster:
                 d = days * player_factor(p) * self.hooks.events.training_factor(self, p) if team.is_user else days
-                cb = w.coach_bonus if team.is_user else 1.0
+                cb = w.coach_bonus if team.is_user else team.coach_efficiency
                 if team.is_user and self.coaching.head and (
                         p.id in self.auto_players or (p.id not in self.user_plan and self.user_default is None)):
                     cb *= self.coaching.head.auto_efficiency    # auto training is the head coach's work
@@ -421,6 +422,11 @@ class Engine:
                     gp = ai.game_plan(self, t, opp, day, allow_tie)
                     if gp is not None:
                         plans[t.id] = gp
+        if hasattr(ai, "coach_plan"):                         # every AI school's own head coach
+            for t, opp in ((home, away), (away, home)):
+                if not t.is_user:
+                    cp = ai.coach_plan(self, t, opp, allow_tie)
+                    plans[t.id] = dataclasses.replace(plans.get(t.id) or GamePlan(), **cp)
         if user_game and getattr(self.hooks.scouting, "away", False):
             # The manager is at a middle-school tournament: the head coach runs
             # the game from the guidelines; the live screen only watches.
@@ -611,6 +617,8 @@ class Engine:
         if hasattr(self.hooks.scouting, "new_year"):
             self.hooks.scouting.new_year(self)
         report.events += self.coaching.new_year(self)
+        if hasattr(self.hooks.opponent_ai, "coaches_new_year"):
+            self.hooks.opponent_ai.coaches_new_year(self)
 
     def _forget_old_graduates(self) -> None:
         """Drop graduates nothing reads any more, so long careers keep small saves:

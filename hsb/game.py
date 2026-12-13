@@ -7,6 +7,7 @@ a team uses its staff over a tournament week. Also handles the called-game
 from __future__ import annotations
 
 import random
+import copy
 from dataclasses import dataclass, field
 
 from . import rules
@@ -131,6 +132,7 @@ class GamePlan:
     pitch_around: frozenset[str] = frozenset()
     grind: frozenset[str] = frozenset()
     tired_pull: float = staff.TIRED_PULL
+    hold_ace: bool = False      # league game: the ace is saved for a bigger one (rivals.py)
 
 
 class _Side:
@@ -143,6 +145,9 @@ class _Side:
         self.is_home = is_home
         self.day = day
         self.plan = team.staff_plan or staff.auto_plan(team)
+        if gp.hold_ace:
+            self.plan = copy.copy(self.plan)
+            self.plan.ace_in_league = False
         self.approach = approach            # how this side pitches when on defense
         self.pitch_around = gp.pitch_around
         self.grind = gp.grind

@@ -26,7 +26,7 @@ from typing import Callable
 
 from .engine import Engine
 
-SAVE_VERSION = 7
+SAVE_VERSION = 8
 SUFFIX = ".hsbsave"
 
 
@@ -83,10 +83,18 @@ def _v6_coaches_rivals(engine: Engine) -> Engine:
     return engine
 
 
+def _v7_ai_coaches(engine: Engine) -> Engine:
+    """v8 gave every AI school a head coach (지도력, 용병술) drawn from its reputation."""
+    from .team import draw_coach
+    for t in engine.world.teams:
+        t.coach_teaching, t.coach_sense = draw_coach(t.id, engine.world.year, t.reputation)
+    return engine
+
+
 # version -> function upgrading the unpickled engine to version + 1
 MIGRATIONS: dict[int, Callable[[Engine], Engine]] = {1: _v1_map_scouting, 2: _v2_season_events,
                                                      3: _v3_transfer_market, 4: _v4_national_draft,
-                                                     5: _v5_career, 6: _v6_coaches_rivals}
+                                                     5: _v5_career, 6: _v6_coaches_rivals, 7: _v7_ai_coaches}
 
 _SLOT_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 

@@ -1,6 +1,7 @@
 """A school's baseball team: roster, lineup and pitching choices."""
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass, field
 
 from .player import Player
@@ -29,6 +30,14 @@ POSITION_DEFENSE_WEIGHT = {"C": 1.6, "SS": 1.8, "2B": 1.4, "CF": 1.5, "3B": 1.0,
                            "LF": 0.6, "RF": 0.7, "1B": 0.4, "P": 0.4}
 
 
+def draw_coach(team_id: str, year: int, reputation: float) -> tuple[float, float]:
+    """An AI school's head coach (지도력, 용병술): better schools tend to have better
+    coaches, with a lot of spread. Own RNG, so it never shifts the world's stream."""
+    rng = random.Random(f"aicoach:{team_id}:{year}")
+    q = 0.3 + 0.5 * reputation
+    return tuple(min(0.95, max(0.05, rng.gauss(q, 0.15))) for _ in range(2))  # type: ignore[return-value]
+
+
 @dataclass
 class Team:
     id: str
@@ -41,6 +50,13 @@ class Team:
     staff_plan: "PitchingPlan | None" = None   # None: head coach uses staff.auto_plan
     promised: tuple[str, ...] = ()          # player ids promised a starting spot (scouting)
     league_group: str = ""                  # weekend-league group (조); "" = the whole region
+    coach_teaching: float = 0.45            # AI schools' head coach 지도력 / 용병술 (rivals.py);
+    coach_sense: float = 0.45               # the user's own coach lives in coaches.py
+
+    @property
+    def coach_efficiency(self) -> float:
+        """Training efficiency from the head coach: 0.85 ... 1.15 (as the user's coach)."""
+        return 0.85 + 0.3 * self.coach_teaching
 
     @property
     def group(self) -> str:

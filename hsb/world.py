@@ -15,7 +15,7 @@ from .competitions import Standings
 from .constitution import Constitution
 from .player import Player, generate_player, new_id
 from .policies import AdaptiveCoach, AutoCoach, TrainingPolicy
-from .team import Team, class_size, grade_positions
+from .team import Team, class_size, draw_coach, grade_positions
 from .training import end_of_week, grow_body, train_week
 
 # Four invented regions of seven schools: a round robin of 7 gives each school
@@ -145,6 +145,7 @@ def develop(p: Player, weeks: int, policy: TrainingPolicy, rng: random.Random) -
 def make_team(rng: random.Random, team_id: str, name: str, region: str,
               reputation: float) -> Team:
     team = Team(id=team_id, name=name, region=region, reputation=reputation)
+    team.coach_teaching, team.coach_sense = draw_coach(team_id, 0, reputation)
     coach = AdaptiveCoach()
     for grade in (1, 2, 3):
         for pos in grade_positions(class_size(reputation)):

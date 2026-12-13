@@ -102,3 +102,86 @@ def test_a_rival_goes_after_the_prospect_you_chase():
     offer = pr.ai_offers[mine[0].data["team"]]
     assert offer == {"playing_time": ["starter"], "hometown": ["dorm"], "coach_trust": ["coaching"],
                      "academics": ["academics"], "prestige": []}[pr.values]
+
+
+# ---------------------------------------------------------------- AI school coaches
+def test_every_school_has_a_coach_and_better_schools_tend_to_have_better_ones():
+    eng = Engine.new(seed=3)
+    ts = [t for t in eng.world.teams if not t.is_user]
+    assert all(0.05 <= t.coach_teaching <= 0.95 and 0.05 <= t.coach_sense <= 0.95 for t in ts)
+    top = [t.coach_teaching for t in ts if t.reputation > 0.6]
+    low = [t.coach_teaching for t in ts if t.reputation < 0.2]
+    assert sum(top) / len(top) > sum(low) / len(low)
+
+
+def test_coach_teaching_scales_ai_training_efficiency():
+    eng = Engine.new(seed=3)
+    t = next(t for t in eng.world.teams if not t.is_user)
+    t.coach_teaching = 0.0
+    low = t.coach_efficiency
+    t.coach_teaching = 1.0
+    assert abs(low - 0.85) < 1e-9 and abs(t.coach_efficiency - 1.15) < 1e-9
+
+
+def test_ai_coaches_turn_over_and_drift_with_the_school():
+    eng = Engine.new(seed=3)
+    ai = eng.hooks.opponent_ai
+    ts = [t for t in eng.world.teams if not t.is_user]
+    before = {t.id: (t.coach_teaching, t.coach_sense) for t in ts}
+    for _ in range(5):
+        eng.world.year += 1
+        ai.coaches_new_year(eng)
+    assert sum(before[t.id] != (t.coach_teaching, t.coach_sense) for t in ts) > len(ts) * 0.9
+    assert all(0.05 <= t.coach_teaching <= 0.95 for t in ts)
+
+
+def test_rival_saves_its_ace_against_weak_schools_but_not_for_peers_tournaments_or_us():
+    eng, user, rival = setup()
+    ai = eng.hooks.opponent_ai
+    rival.coach_sense = 0.8
+    rival.reputation = 0.8
+    weak = next(t for t in eng.world.teams if not t.is_user and t is not rival)
+    weak.reputation = 0.2
+    peer = next(t for t in eng.world.teams if not t.is_user and t not in (rival, weak))
+    peer.reputation = 0.75
+    assert ai.coach_plan(eng, rival, weak, True)["hold_ace"]
+    assert not ai.coach_plan(eng, rival, weak, False)["hold_ace"]      # tournament
+    assert not ai.coach_plan(eng, rival, peer, True)["hold_ace"]
+    user.reputation = 0.2
+    ai.knowledge = lambda e, t: 0.1
+    assert ai.coach_plan(eng, rival, user, True)["hold_ace"]           # does not know us
+    ai.knowledge = lambda e, t: 0.9
+    assert not ai.coach_plan(eng, rival, user, True)["hold_ace"]       # studied us: ace
+    rival.coach_sense = 0.1
+    ai.knowledge = lambda e, t: 0.0
+    assert not ai.coach_plan(eng, rival, weak, True)["hold_ace"]       # never thinks of it
+
+
+def test_hold_ace_moves_the_ace_to_the_back_of_the_rotation():
+    eng, user, rival = setup()
+    from hsb.staff import choose_starter
+    from hsb.game import _Side
+    plan = auto_plan(rival)
+    ace_id = plan.rotation[0]
+    for p in rival.roster:
+        p.rest_until_day, p.resting, p.injury_weeks = 0, False, 0
+    assert _Side(rival, 400, "normal", True, gp=GamePlan()).pitcher.id == ace_id
+    assert _Side(rival, 400, "normal", True, gp=GamePlan(hold_ace=True)).pitcher.id != ace_id
+    assert _Side(rival, 400, "normal", False, gp=GamePlan(hold_ace=True)).pitcher.id == ace_id
+    assert rival.staff_plan is None                       # the school's own plan is untouched
+
+
+def test_sharper_coach_pulls_a_tiring_pitcher_sooner_and_old_saves_migrate():
+    eng, user, rival = setup()
+    ai = eng.hooks.opponent_ai
+    rival.coach_sense = 0.0
+    low = ai.coach_plan(eng, rival, user, True)["tired_pull"]
+    rival.coach_sense = 1.0
+    assert ai.coach_plan(eng, rival, user, True)["tired_pull"] > low
+    import pickle
+    from hsb import saves
+    for t in eng.world.teams:
+        t.coach_teaching = t.coach_sense = 0.0
+    m = saves.MIGRATIONS[7](pickle.loads(pickle.dumps(eng)))
+    assert all(t.coach_teaching > 0 for t in m.world.teams)
+    m.advance_week()
