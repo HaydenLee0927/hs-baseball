@@ -383,3 +383,21 @@ def test_reputation_spread_holds():
     for _ in range(3):
         eng.run_year()
     assert abs(st.median(t.reputation for t in eng.world.teams) - before) < 0.03   # was -0.05
+
+
+def test_auto_training_can_be_turned_back_on_and_off_keeps_the_drill():
+    eng = Engine.new(seed=3)
+    team = eng.world.user_team
+    p = team.roster[0]
+    assert eng.is_auto(p.id)                          # new teams start on auto
+    auto_drill = eng._assignment(team, p)
+    eng.set_auto(p.id, False)
+    assert not eng.is_auto(p.id)
+    assert eng._assignment(team, p) == auto_drill     # off keeps this week's menu
+    eng.set_assignment(p.id, Assignment("rest"))
+    eng.set_auto(p.id, True)                          # back on after a manual pick
+    assert eng.is_auto(p.id) and p.id not in eng.user_plan
+    eng.set_all_auto(False)
+    assert not any(eng.is_auto(q.id) for q in team.roster)
+    eng.set_all_auto(True)
+    assert all(eng.is_auto(q.id) for q in team.roster)
