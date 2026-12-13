@@ -49,6 +49,7 @@ SITUATIONS = {
     "fallen": {
         "name": "몰락한 명문",
         "tagline": "우승기는 진열장에, 선수는 떠났다",
+        "contract_years": 2,       # 계약 기간 (career.py): patient schools give longer
         "rep_rank": 0.45,           # which school of the world writes (0 strongest, 1 weakest)
         "roster_quality": 0.3,      # who is left
         "reputation": 0.6,          # what the name still pulls in at recruiting
@@ -67,6 +68,7 @@ SITUATIONS = {
     "new": {
         "name": "신생팀",
         "tagline": "창단 2년째, 아직 아무도 이겨 본 적 없다",
+        "contract_years": 3,
         "rep_rank": 1.0,
         "roster_quality": 0.22,
         "reputation": 0.1,
@@ -83,6 +85,7 @@ SITUATIONS = {
     "rural": {
         "name": "시골 약체",
         "tagline": "부원 스무 명, 그리고 아무도 모르는 1학년",
+        "contract_years": 3,
         "rep_rank": 0.95,
         "roster_quality": 0.12,
         "reputation": 0.12,
@@ -99,6 +102,7 @@ SITUATIONS = {
     "steady": {
         "name": "중위권 학교",
         "tagline": "늘 중간. 한 끗이 모자랐다",
+        "contract_years": 2,
         "rep_rank": 0.5,
         "facts": ["선수단은 그대로", "학교도 학부모도 '이번엔 다르길' 바란다"],
         "goal": {"kind": "wins", "target": 4, "text": "전반기 주말리그 4승"},
@@ -112,6 +116,7 @@ SITUATIONS = {
     "powerhouse": {
         "name": "지역 강호",
         "tagline": "이기는 게 당연한 학교",
+        "contract_years": 1,
         "rep_rank": 0.05,
         "facts": ["강한 선수단, 높은 명성", "기대만큼 압박도 크다"],
         "goal": {"kind": "rank", "league": "league1", "target": 1, "text": "전반기 주말리그 1위"},
@@ -179,7 +184,7 @@ def offers(seed: int, manager: dict) -> list[dict]:
         region = sorted(world.group_teams(t.group), key=lambda x: -x.strength())
         result.append({"id": i, "situation": sit, "name": s["name"], "tagline": s["tagline"],
                        "school": t.name, "region": t.region, "group": t.group, "facts": s["facts"],
-                       "goal": s["goal"]["text"],
+                       "goal": s["goal"]["text"], "contract_years": s["contract_years"],
                        "players": len(t.roster),
                        "by_grade": [sum(p.grade == g for p in t.roster) for g in (1, 2, 3)],
                        "strength_rank": region.index(t) + 1, "region_size": len(region),
@@ -204,6 +209,7 @@ def new_engine(seed: int, manager: dict, offer: int, school_name: str | None = N
     world.origin, world.manager = sit, manager
     world.coach_bonus = 0.9 + 0.05 * manager["stats"]["coaching"]      # 0.95 ... 1.15
     engine = Engine(world)
+    engine.career.contract_years = SITUATIONS[sit]["contract_years"]
     sc = engine.hooks.scouting
     sc.skill = 0.1 + 0.08 * manager["stats"]["scouting"]               # 0.18 ... 0.5 (was 0.2)
     sc.network = 0.5 * manager["stats"]["network"]                     # 0.5 ... 2.5 (was 1.0)

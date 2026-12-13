@@ -62,6 +62,7 @@ var save_popup
 var game_screen
 var ceremony_view
 var event_view
+var career_view
 var settings_popup
 var decisions := []         # special-event decisions waiting for the manager
 var club := {}              # discipline, support, event options (bridge "events" minus decisions)
@@ -295,6 +296,10 @@ func _build_ui() -> void:
 	decision_btn.tooltip_text = "정하지 않은 일. 다음 주까지 두면 기본 선택으로 처리됩니다"
 	decision_btn.hide()
 	hb.add_child(decision_btn)
+	var ct := _button("계약", Color.TRANSPARENT, Color("#f6f1e6"), func(): career_view.open())
+	ct.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ct.tooltip_text = "감독 계약, 올해 근무평가, 지난 평가"
+	hb.add_child(ct)
 	var st := _button("설정", Color.TRANSPARENT, Color("#f6f1e6"), func(): settings_popup.open())
 	st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(st)
@@ -351,6 +356,9 @@ func _build_ui() -> void:
 	event_view = preload("res://event_view.gd").new()
 	add_child(event_view)
 	event_view.build(self)
+	career_view = preload("res://career_view.gd").new()
+	add_child(career_view)
+	career_view.build(self)
 	settings_popup = preload("res://settings_popup.gd").new()
 	add_child(settings_popup)
 	settings_popup.build(self)
@@ -809,7 +817,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev.pressed and not ev.echo and ev.keycode == KEY_S and ev.ctrl_pressed:
 		save_popup.open()
 		get_viewport().set_input_as_handled()
-	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not event_view.is_open() and not settings_popup.visible and not busy:
+	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not event_view.is_open() and not settings_popup.visible and not career_view.visible and not busy:
 		_on_advance()
 		get_viewport().set_input_as_handled()
 
@@ -894,7 +902,7 @@ func _skip_to(target: int) -> void:
 		if reply.is_empty():
 			break
 		n += 1
-		if reply.get("ceremony") != null or reply.get("decisions", []).size() or reply.get("transfer_alerts", []).size():
+		if reply.get("ceremony") != null or reply.get("decisions", []).size() or reply.get("transfer_alerts", []).size() or reply.get("career_news", []).size():
 			break
 	busy = false
 	_log("[color=#1f6f8b][b]▶▶ %d주 진행[/b][/color]" % n)
@@ -912,6 +920,16 @@ func _show_week(reply: Dictionary) -> void:
 	elif reply["box"].size() or reply["tournament"] != null:
 		result_popup.show_week(reply)
 	event_view.show_week(reply)
+	if reply.get("career_news", []).size():
+		_show_career(reply["career_news"])
+
+
+## The contract review or job offers, once the week's other screens are closed.
+func _show_career(news: Array) -> void:
+	await get_tree().process_frame
+	while result_popup.visible or ceremony_view.visible or event_view.is_open():
+		await get_tree().process_frame
+	career_view.open(news)
 
 
 ## Advance one week, watching our games on the in-game screen.
@@ -1030,7 +1048,10 @@ func _run_automation() -> void:
 	if args.is_empty():
 		return
 	group = args.get("group", group)
-	if args.has("seed"):
+	if args.has("seed") and args.has("offer"):   # --offer=N: a new game at the N-th job offer
+		var mgr := {"name": "", "background": "pro", "points": {"coaching": 2, "scouting": 1, "network": 2}}
+		state = _call({"cmd": "new", "seed": int(args["seed"]), "manager": mgr, "offer": int(args["offer"])})["state"]
+	elif args.has("seed"):
 		state = _call({"cmd": "new", "seed": int(args["seed"])})["state"]
 	_render()
 	if args.has("ceremony"):   # --ceremony=draft|graduation|freshmen [--nth=N] [--shot-at=SEC]
@@ -1044,6 +1065,21 @@ func _run_automation() -> void:
 					_show_week(r)
 					break
 		get_tree().create_timer(float(args.get("shot-at", "0.5"))).timeout.connect(_shot.bind(args["shot"]))
+		return
+	if args.has("career"):   # --career=review|offers [--take]: the first contract review, or the first job offers
+		for i in 52 * 6:
+			var r := _advance()
+			result_popup.close()
+			var news: Array = r.get("career_news", [])
+			if news.size() and (args["career"] != "offers" or state["career"]["offers"].size()):
+				print("career screen: %d %s" % [state["year"], state["career"]["offers"].size()])
+				career_view.open(news)
+				if args.has("take"):   # --take: accept the first offer, as its button would
+					career_view._take(0)
+				break
+		for i in 8:
+			await get_tree().process_frame
+		_shot(args["shot"])
 		return
 	if args.has("event") or args.has("omen"):
 		# --event[=NAME] [--choose=N | --defaulted]: the first decision (of that event), its card,
