@@ -138,10 +138,24 @@ func _schedule() -> void:
 			txt = "이번 주"
 		var rl: Label = m._label(txt, 14, m.HI.darkened(0.35) if on else m.INK, m.bold_font)
 		h.add_child(rl)
+		if s["week"] > now:
+			var go := Button.new()
+			go.text = "여기까지 ▶▶"
+			go.flat = true
+			go.add_theme_font_override("font", m.bold_font)
+			go.add_theme_font_size_override("font_size", 12)
+			go.add_theme_color_override("font_color", m.MUTED)
+			go.add_theme_color_override("font_hover_color", m.DIRT)
+			for st in ["normal", "hover", "pressed", "focus"]:
+				go.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+			go.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			go.pressed.connect(m._skip_to.bind(int(s["week"])))
+			go.tooltip_text = "경기는 관전 없이 결과만 보고, 드래프트·졸업식·결정할 일이 생기면 멈춥니다"
+			h.add_child(go)
 		sched_box.add_child(row)
 		if on:
 			current_row = row
 	if current_row:
 		await get_tree().process_frame
 		if is_instance_valid(current_row) and sched_scroll.is_ancestor_of(current_row):
-			sched_scroll.ensure_control_visible(current_row)
+			sched_scroll.scroll_vertical = int(current_row.position.y) - 60   # the weeks ahead, to skip to
