@@ -47,3 +47,19 @@ def test_bridge_week_loop_data():
     assert all(r["w"] + r["l"] + r["t"] <= 6 for r in table)
     look = adv["state"]["roster"][0]["look"]
     assert set(look) == {"skin", "hair", "eyes", "mouth", "cap"}
+
+
+def test_bridge_auto_training_toggle():
+    proc = subprocess.run([sys.executable, "-m", "hsb.bridge", "--seed", "7"], cwd=ROOT,
+                          input='{"cmd": "state"}\n', capture_output=True, text=True, timeout=60)
+    pid = json.loads(proc.stdout)["roster"][0]["id"]
+    cmds = [{"cmd": "assign", "player_id": pid, "focus": "rest"}, {"cmd": "state"},
+            {"cmd": "auto", "player_id": pid, "on": True}, {"cmd": "auto_all", "on": False}]
+    proc = subprocess.run([sys.executable, "-m", "hsb.bridge", "--seed", "7"], cwd=ROOT,
+                          input="".join(json.dumps(c) + "\n" for c in cmds),
+                          capture_output=True, text=True, timeout=60)
+    _, manual, back_on, all_off = [json.loads(l) for l in proc.stdout.splitlines()]
+    row = lambda s: next(r for r in s["roster"] if r["id"] == pid)
+    assert row(manual)["auto"] is False
+    assert row(back_on["state"])["auto"] is True
+    assert not any(r["auto"] for r in all_off["state"]["roster"])
