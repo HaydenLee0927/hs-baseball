@@ -64,6 +64,7 @@ var ceremony_view
 var event_view
 var career_view
 var coach_view
+var lineup_view
 var rival_view
 var settings_popup
 var tutorial
@@ -299,6 +300,10 @@ func _build_ui() -> void:
 	decision_btn.tooltip_text = "정하지 않은 일. 다음 주까지 두면 기본 선택으로 처리됩니다"
 	decision_btn.hide()
 	hb.add_child(decision_btn)
+	var lu := _button("라인업", Color.TRANSPARENT, Color("#f6f1e6"), func(): lineup_view.open())
+	lu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lu.tooltip_text = "타순·포지션·벤치 교체와 선발진. 기본은 코치 추천(자동)"
+	hb.add_child(lu)
 	var co := _button("코치", Color.TRANSPARENT, Color("#f6f1e6"), func(): coach_view.open())
 	co.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	co.tooltip_text = "수석코치, 올해 후보와 예산, 감독 부재 시 지침"
@@ -366,6 +371,9 @@ func _build_ui() -> void:
 	career_view = preload("res://career_view.gd").new()
 	add_child(career_view)
 	career_view.build(self)
+	lineup_view = preload("res://lineup_view.gd").new()
+	add_child(lineup_view)
+	lineup_view.build(self)
 	coach_view = preload("res://coach_view.gd").new()
 	add_child(coach_view)
 	coach_view.build(self)
@@ -840,7 +848,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev.pressed and not ev.echo and ev.keycode == KEY_S and ev.ctrl_pressed:
 		save_popup.open()
 		get_viewport().set_input_as_handled()
-	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not event_view.is_open() and not settings_popup.visible and not career_view.visible and not coach_view.visible and not rival_view.visible and not busy:
+	elif ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not result_popup.visible and not save_popup.visible and not ceremony_view.visible and not event_view.is_open() and not settings_popup.visible and not career_view.visible and not coach_view.visible and not lineup_view.visible and not rival_view.visible and not busy:
 		_on_advance()
 		get_viewport().set_input_as_handled()
 
@@ -1095,6 +1103,23 @@ func _run_automation() -> void:
 					_show_week(r)
 					break
 		get_tree().create_timer(float(args.get("shot-at", "0.5"))).timeout.connect(_shot.bind(args["shot"]))
+		return
+	if args.has("lineup"):   # --lineup[=edit|injury] [--weeks=N] [--side=rotation]: the lineup screen
+		for i in int(args.get("weeks", "0")):
+			_advance()
+			result_popup.close()
+		lineup_view.open()
+		lineup_view.side = args.get("side", "bench")
+		if args["lineup"] == "edit":   # move the cleanup hitter to leadoff, then swap in a bench bat at 9th
+			lineup_view._move(3, -1)
+			lineup_view._move(2, -1)
+			lineup_view._toggle_swap(8)
+		elif args["lineup"] == "rotation":
+			lineup_view._rot_move(1, -1)
+		lineup_view._render()
+		for i in 8:
+			await get_tree().process_frame
+		_shot(args["shot"])
 		return
 	if args.has("coach"):   # --coach [--weeks=N]: the head-coach screen
 		for i in int(args.get("weeks", "0")):

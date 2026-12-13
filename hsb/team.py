@@ -38,6 +38,20 @@ def draw_coach(team_id: str, year: int, reputation: float) -> tuple[float, float
     return tuple(min(0.95, max(0.05, rng.gauss(q, 0.15))) for _ in range(2))  # type: ignore[return-value]
 
 
+FIELD_POSITIONS = ("C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH")
+# Order in which unmatched players fill the hard positions first, DH last.
+_HARD_FIRST = ("C", "SS", "CF", "2B", "3B", "RF", "LF", "1B", "DH")
+OFF_POSITION_GLOVE = 0.85   # fielding multiplier away from a player's own position
+
+
+@dataclass
+class LineupPlan:
+    """The manager's own lineup: batting order (9 ids) and where each one plays.
+    Every position in FIELD_POSITIONS appears exactly once."""
+    order: list[str]
+    positions: dict[str, str]
+
+
 @dataclass
 class Team:
     id: str
@@ -52,6 +66,7 @@ class Team:
     league_group: str = ""                  # weekend-league group (조); "" = the whole region
     coach_teaching: float = 0.45            # AI schools' head coach 지도력 / 용병술 (rivals.py);
     coach_sense: float = 0.45               # the user's own coach lives in coaches.py
+    lineup_plan: "LineupPlan | None" = None  # None: the head coach picks (auto_lineup)
 
     @property
     def coach_efficiency(self) -> float:
@@ -66,7 +81,7 @@ class Team:
     def healthy(self) -> list[Player]:
         return [p for p in self.roster if p.available]
 
-    def lineup(self) -> list[Player]:
+    def auto_lineup(self) -> list[Player]:
         """Best nine healthy hitters. Pitchers fill in if short."""
         healthy = self.healthy()
         # Promised starters play first, even over a better senior.
@@ -81,10 +96,70 @@ class Team:
             hitters += hitters[: 9 - len(hitters)] or self.roster[:9]
         return hitters
 
+    def suggest_positions(self, players: list[Player]) -> dict[str, str]:
+        """Give nine players nine different positions: own position first, then
+        the best gloves take the hard spots and the worst bat-first player is DH."""
+        free = list(FIELD_POSITIONS)
+        out: dict[str, str] = {}
+        for p in players:
+            if p.position in free and p.position != "P" and p.id not in out:
+                out[p.id] = p.position
+                free.remove(p.position)
+        rest = sorted((p for p in players if p.id not in out), key=lambda p: p.fielding, reverse=True)
+        for p, pos in zip(rest, [x for x in _HARD_FIRST if x in free]):
+            out[p.id] = pos
+        return out
+
+    def resolve_lineup(self) -> tuple[list[Player], dict[str, str], dict[str, str]]:
+        """(nine players in batting order, id -> position, replaced) for the next game.
+        With the manager's plan, a player who is injured, suspended or gone is
+        replaced in his slot by the best healthy bench hitter (own position
+        first); `replaced` maps the stand-in's id to the id he replaced."""
+        plan = self.lineup_plan
+        if plan is None:
+            auto = self.auto_lineup()
+            return auto, {}, {}
+        by_id = {p.id: p for p in self.roster}
+        reserved = set(plan.order)
+        bench = sorted((p for p in self.healthy() if p.id not in reserved and not p.is_pitcher),
+                       key=Player.hitting_rating, reverse=True)
+        bench += sorted((p for p in self.healthy() if p.id not in reserved and p.is_pitcher),
+                        key=Player.hitting_rating, reverse=True)
+        out: list[Player] = []
+        pos: dict[str, str] = {}
+        replaced: dict[str, str] = {}
+        for pid in plan.order:
+            slot = plan.positions[pid]
+            p = by_id.get(pid)
+            if p is None or not p.available:
+                same = [b for b in bench if b.position == slot]
+                p = (same or bench or [None])[0]
+                if p is None:           # nobody left: play the injured one, the sim must not crash
+                    p = by_id.get(pid) or self.roster[0]
+                else:
+                    bench.remove(p)
+                    replaced[p.id] = pid
+            out.append(p)
+            pos[p.id] = slot
+        return out, pos, replaced
+
+    def lineup(self) -> list[Player]:
+        return self.resolve_lineup()[0]
+
     def defense(self, lineup: list[Player]) -> float:
-        """Team defense: fielding averaged with more weight on the hard positions."""
-        w = [POSITION_DEFENSE_WEIGHT.get(p.position, 1.0) for p in lineup]
-        return sum(p.fielding * x for p, x in zip(lineup, w)) / max(1e-9, sum(w))
+        """Team defense: fielding averaged with more weight on the hard positions.
+        A player away from his own position (manager's lineup) fields worse."""
+        slots = self.resolve_lineup()[1] if self.lineup_plan else {}
+        num = den = 0.0
+        for p in lineup:
+            where = slots.get(p.id, p.position)
+            if where == "DH":
+                continue
+            w = POSITION_DEFENSE_WEIGHT.get(where, 1.0)
+            glove = p.fielding * (1.0 if where == p.position else OFF_POSITION_GLOVE)
+            num += glove * w
+            den += w
+        return num / max(1e-9, den)
 
     def pitchers_for(self, day: int) -> list[Player]:
         """Pitchers allowed to throw on `day` (healthy and past mandatory rest), best first.

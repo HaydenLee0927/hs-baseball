@@ -6,6 +6,10 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "state"}
     {"cmd": "assign", "player_id": "p1a2b", "focus": "pitch", "pitch": "slider"}
     {"cmd": "auto", "player_id": "p1a2b", "on": true}   -> auto training on/off, new state
+    {"cmd": "lineup"}   -> the lineup screen: batting order, positions, bench, rotation, warnings
+    {"cmd": "set_lineup", "order": [9 ids], "positions": {id: "SS", ...}}  -> manual lineup (수동)
+    {"cmd": "lineup_auto"}   -> the head coach picks the lineup again (자동)
+    {"cmd": "set_rotation", "ids": [...]} / {"cmd": "rotation_auto"}   -> starting rotation, same idea
     {"cmd": "auto_all", "on": true}   -> every player on auto (off: each keeps this week's drill)
     {"cmd": "advance"}         -> games, box scores, news, tournament, new state, and for
                                   special events "decisions", "notices" (omen / decision /
@@ -67,6 +71,8 @@ from .game import GameResult
 from .live import LiveWeek
 from .player import Player
 from .saves import SaveError, list_slots, load_slot, save_slot
+from .staff import auto_plan
+from .team import FIELD_POSITIONS
 from .stats import batting_line, pitching_line
 from .training import DRILLS, Assignment
 
@@ -113,6 +119,44 @@ def player_row(engine: Engine, p: Player) -> dict:
         "plan": {"focus": a.focus, "intensity": a.intensity, "pitch": a.pitch},
         "auto": engine.is_auto(p.id),   # the head coach picks the drill each week
     }
+
+
+def lineup_view(engine: Engine) -> dict:
+    """What the lineup screen shows. `auto` is true while the head coach picks."""
+    team = engine.world.user_team
+    r = lambda x: round(x, 1)
+    players, slots, replaced = team.resolve_lineup()
+    if team.lineup_plan is None:
+        slots = team.suggest_positions(players)
+
+    def row(p: Player) -> dict:
+        warn = ("injured" if p.injured else "suspended" if p.suspended_weeks else
+                "tired" if p.fatigue >= 70 else "")
+        return {"id": p.id, "name": p.name, "grade": p.grade, "position": p.position, "bats": p.bats,
+                "contact": r(p.contact), "power": r(p.power), "eye": r(p.eye), "speed": r(p.speed),
+                "fielding": r(p.fielding), "fatigue": r(p.fatigue), "injury_weeks": p.injury_weeks,
+                "suspended_weeks": p.suspended_weeks, "warn": warn, "is_pitcher": p.is_pitcher,
+                "promised": p.id in team.promised, "replaces": "", "look": look(p)}
+    in_lineup = {p.id for p in players} | (set(team.lineup_plan.order) if team.lineup_plan else set())
+    # Manual slots whose player is out show who was meant to play (the stand-in is in `order`).
+    names = {p.id: p.name for p in team.roster}
+    order = [{**row(p), "slot": slots.get(p.id, p.position),
+              "replaces": names.get(replaced[p.id], "") if p.id in replaced else "",
+              "plan_id": replaced.get(p.id, p.id)} for p in players]
+    bench = [row(p) for p in sorted(team.roster, key=lambda p: -p.hitting_rating())
+             if p.id not in in_lineup and not p.is_pitcher]
+    plan = team.staff_plan or auto_plan(team)
+    ready = [p for p in team.roster if p.is_pitcher]
+    pitcher_row = lambda p: {**row(p), "velocity": r(p.velocity), "stuff": r(p.stuff), "control": r(p.control),
+                             "stamina": r(p.stamina), "role": plan.role(p.id) or "", "resting": p.resting,
+                             "rest_until_day": p.rest_until_day}
+    by_id = {p.id: p for p in ready}
+    rotation = [pitcher_row(by_id[i]) for i in plan.rotation if i in by_id]
+    others = [pitcher_row(p) for p in sorted(ready, key=lambda p: -p.pitching_rating())
+              if p.id not in plan.rotation]
+    return {"auto": team.lineup_plan is None, "rotation_auto": team.staff_plan is None,
+            "order": order, "bench": bench, "rotation": rotation, "other_pitchers": others,
+            "positions": list(FIELD_POSITIONS), "next_starter": plan.next_starter or ""}
 
 
 def standings(engine: Engine) -> dict:
@@ -504,6 +548,20 @@ def handle(session: Session, msg: dict) -> dict:
     if cmd == "auto":
         engine.set_auto(msg["player_id"], bool(msg.get("on", True)))
         return {"state": {**state(engine), "ironman": session.ironman}}
+    if cmd == "lineup":
+        return {"lineup": lineup_view(engine)}
+    if cmd == "set_lineup":
+        engine.set_lineup(list(msg["order"]), dict(msg["positions"]))
+        return {"lineup": lineup_view(engine)}
+    if cmd == "lineup_auto":
+        engine.clear_lineup()
+        return {"lineup": lineup_view(engine)}
+    if cmd == "set_rotation":
+        engine.set_rotation(list(msg["ids"]))
+        return {"lineup": lineup_view(engine)}
+    if cmd == "rotation_auto":
+        engine.set_pitching_plan(None)
+        return {"lineup": lineup_view(engine)}
     if cmd == "auto_all":
         engine.set_all_auto(bool(msg.get("on", True)))
         return {"state": {**state(engine), "ironman": session.ironman}}

@@ -18,6 +18,7 @@ created with the same seed plays out the same way (no rerolling).
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import os
 import pickle
@@ -33,7 +34,7 @@ from .game import GamePlan, GameResult, play_game
 from .hooks import AlumniReturn, Event, Hooks
 from .player import Player
 from .stats import add_game
-from .team import Team
+from .team import FIELD_POSITIONS, LineupPlan, Team
 from .policies import AutoCoach
 from .staff import PitchingPlan, auto_plan
 from .training import Assignment, end_of_week, game_experience, grow_body, train_week
@@ -169,6 +170,40 @@ class Engine:
         if team.staff_plan is None:
             team.staff_plan = auto_plan(team)
         team.staff_plan.next_starter = player_id
+
+    def set_lineup(self, order: list[str], positions: dict[str, str]) -> None:
+        """The manager's own lineup: nine players in batting order, each with a
+        position (C 1B 2B 3B SS LF CF RF DH, every one once). Stays until
+        clear_lineup(); a player who is hurt on game day is replaced for that game."""
+        team = self.world.user_team
+        ids = {p.id for p in team.roster}
+        if len(order) != 9 or len(set(order)) != 9 or not set(order) <= ids:
+            raise ValueError("라인업은 서로 다른 선수 9명이어야 합니다")
+        if sorted(positions.get(i, "") for i in order) != sorted(FIELD_POSITIONS):
+            raise ValueError("포지션(포수·1루·2루·3루·유격·좌·중·우·지명)을 한 명씩 맡겨야 합니다")
+        team.lineup_plan = LineupPlan(list(order), {i: positions[i] for i in order})
+
+    def clear_lineup(self) -> None:
+        """Hand the lineup back to the head coach (자동)."""
+        self.world.user_team.lineup_plan = None
+
+    def set_rotation(self, ids: list[str]) -> None:
+        """The manager's starting rotation, first choice first. Everyone else keeps
+        his bullpen role; a starter left out moves to long relief."""
+        team = self.world.user_team
+        pitchers = {p.id for p in team.roster if p.is_pitcher}
+        if not ids or len(set(ids)) != len(ids) or not set(ids) <= pitchers:
+            raise ValueError("선발진은 서로 다른 투수여야 합니다")
+        plan = copy.copy(team.staff_plan or auto_plan(team))
+        plan.roles = dict(plan.roles)
+        old_starters = [i for i in plan.rotation if i not in ids]
+        plan.bullpen = [i for i in plan.bullpen if i not in ids] + [i for i in old_starters if i in pitchers]
+        for i in old_starters:
+            plan.roles[i] = "long"
+        for i in ids:
+            plan.roles[i] = "starter"
+        plan.rotation = list(ids)
+        team.staff_plan = plan
 
     def set_approach(self, approach: str) -> None:
         """How the user's pitchers attack hitters ("normal", "attack", "careful")."""

@@ -256,3 +256,18 @@ Godot (main.gd)  ── stdin: {"cmd":"advance"} ──▶  python -m hsb.bridge
 ![자동 훈련 팁](screenshots/tips-auto.png)
 ![시즌 달력 팁](screenshots/tips-calendar.png)
 ![설정의 팁 항목](screenshots/tips-settings.png)
+
+## 라인업
+
+위쪽 **라인업** 버튼: 타순 1~9번, 포지션, 벤치 교체, 선발진을 직접 정합니다. 엔진 쪽은 `Team.lineup_plan`(`hsb/team.py`)과 `staff_plan`.
+
+- 기본은 **자동 · 코치 추천**(능력치 순, 주전 약속 선수 먼저). 하나라도 바꾸면 **수동**이 되고, **자동으로 되돌리기**로 언제든 코치에게 다시 맡깁니다. 타선과 선발진은 따로 켜고 끕니다.
+- 타순은 ▲▼, 포지션은 목록(다른 선수와 맞바뀜), 벤치는 **교체** 뒤 **넣기**. 본래 포지션이 아닌 곳을 맡으면 수비가 15% 떨어지고, 지명타자는 수비를 보지 않습니다.
+- 부상·출장정지 선수는 경기 날 벤치 최고 타자가 그 자리에서 대신 뜁니다(같은 포지션 우선). 계획은 그대로라 돌아오면 다시 주전입니다. 피로 70 이상은 경고가 뜹니다.
+- 구 세이브는 자동으로 열립니다(저장 버전 변경 없음).
+
+![자동 라인업](screenshots/lineup-auto.png)
+![수동 라인업](screenshots/lineup-manual.png)
+![선발진](screenshots/lineup-rotation.png)
+
+스크린샷: `godot --path . -- --lineup[=edit|rotation] [--side=rotation] --weeks=3 --shot=out.png`
