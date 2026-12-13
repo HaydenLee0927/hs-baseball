@@ -1,17 +1,23 @@
-"""Draw the placeholder pixel-art portrait parts into art/pixel/.
+"""Draw the placeholder pixel-art portrait parts into art-src/pixel/portrait.aseprite.
 
-Every portrait is a stack of 32x32 layers, one image per part id:
+Every portrait is a stack of 32x32 layers, one image per part id. In the
+Aseprite file each part is a group and each id a layer inside it;
+tools/export_art.py writes them out as
     art/<style>/<part>/<id>.png    part = skin, eyes, mouth, hair, cap
 A new art style (e.g. anime) only has to provide the same files under
 art/<style>/ at any size; the game code does not change.
 
-Run from clients/godot-demo:  python tools/make_pixel_parts.py
+Run from clients/godot-demo:  python tools/make_pixel_parts.py [--force]
+An existing portrait.aseprite is kept unless --force (it may hold hand edits).
 """
+import sys
 from pathlib import Path
 
 from PIL import Image
 
-OUT = Path(__file__).resolve().parents[1] / "art" / "pixel"
+import ase
+
+SRC = Path(__file__).resolve().parents[1] / "art-src" / "pixel"
 W = H = 32
 OUTLINE = (40, 28, 22, 255)
 
@@ -137,19 +143,28 @@ def cap_layer():
 
 
 def main():
-    parts = {
+    parts = {   # bottom to top, the order Portrait stacks them
         "skin": {f"{s}{t}": skin_layer(s, t) for s in range(3) for t in range(3)},
+        "hair": {f"{s}{c}": hair_layer(s, c) for s in range(4) for c in range(3)},
         "eyes": {str(k): eyes_layer(k) for k in range(4)},
         "mouth": {str(k): mouth_layer(k) for k in range(3)},
-        "hair": {f"{s}{c}": hair_layer(s, c) for s in range(4) for c in range(3)},
         "cap": {"0": cap_layer()},
     }
+    path = SRC / "portrait.aseprite"
+    if path.exists() and "--force" not in sys.argv:
+        print("kept", path, "(already exists; --force overwrites hand edits)")
+        return
+    # one group per part, one layer per part id; the first id of each part is
+    # shown so the file opens as a whole face
+    layers, cels = [], {}
     for part, images in parts.items():
-        d = OUT / part
-        d.mkdir(parents=True, exist_ok=True)
-        for pid, im in images.items():
-            im.save(d / f"{pid}.png")
-    print("wrote", sum(len(v) for v in parts.values()), "parts to", OUT)
+        layers.append(ase.Layer(part, group=True))
+        for n, (pid, im) in enumerate(images.items()):
+            cels[len(layers)] = ase.Cel(0, 0, im)
+            layers.append(ase.Layer(pid, level=1, visible=n == 0))
+    SRC.mkdir(parents=True, exist_ok=True)
+    ase.write(path, ase.Sprite(W, H, layers, [cels], [100]))
+    print("wrote", sum(len(v) for v in parts.values()), "parts to", path)
 
 
 if __name__ == "__main__":
