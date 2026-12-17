@@ -1,17 +1,16 @@
 extends Control
 ## Intro and new-game flow, drawn over the main screen:
-##     title -> make the manager (background + stat points) -> job offers from
-##     real schools -> appointment scene -> first meeting with the squad
-##     -> first goal -> the season starts
+##     title -> first meeting with the principal (opening lines) -> the form
+##     (manager name, background, stat points, school name, ironman)
+##     -> appointment lines -> first meeting with the squad -> first goal
+##     -> the season starts
 ##
-## All text and choices come from the engine (`manager_options`, `offers`,
+## All text and choices come from the engine (`manager_options`, `meeting`,
 ## `intro` commands of hsb.bridge, see hsb/origins.py), so a different start
 ## system only changes the Python side. Screenshots:
-## godot --path . -- --intro=manager|offers|appoint|squad|goal [--seed=N (fixed world, docs only)]
-##     [--background=pro] [--points=coaching:2,network:3] [--offer=N] [--line=N] --shot=out.png
+## godot --path . -- --intro=meeting|manager|squad|goal [--seed=N (fixed world, docs only)]
+##     [--background=pro] [--points=coaching:2,network:3] [--school=NAME] [--line=N] --shot=out.png
 
-const EMBLEM := {"fallen": Color("#8a6a2e"), "new": Color("#2a6fb0"), "rural": Color("#5b7f2a"),
-	"steady": Color("#6a4a8a"), "powerhouse": Color("#a8322a")}
 const CREAM := Color("#fff6e0")
 
 var m   # main.gd
@@ -26,12 +25,10 @@ var points_label: Label
 var name_edit: LineEdit
 var ironman_box: CheckBox
 var mgr_name := ""          # what the manager screen held, kept across the steps
-var seed_text := ""         # world seed: random at the first offers, then kept (never shown)
+var seed_text := ""         # world seed: random at the meeting, then kept (never shown)
 var ironman := false
 var manager_figure: Figure
-var offer_reply := {}       # reply of "offers": seed, manager, offers
-var cards := []             # [offer id, panel, offer]
-var chosen := 0
+var meeting := {}           # reply of "meeting": opening lines, seed, default school name
 var school_edit: LineEdit
 var data := {}              # reply of the "intro" command
 var lines := []             # [{speaker, text, focus}] of the current scene
@@ -68,19 +65,21 @@ func start(has_saves: bool) -> void:
 	if step == "title":
 		show_title(has_saves)
 		return
-	show_manager()
-	name_edit.text = args.get("name", "")
 	seed_text = args.get("seed", "")
+	show_meeting()
+	if step == "meeting":
+		return
+	if lines.size() > 0:
+		on_lines_done.call()      # skip the opening lines to the form
+	name_edit.text = args.get("name", "")
+	if args.has("school"):
+		school_edit.text = args["school"]
 	if args.has("background"):
 		_set_background(args["background"])
 	for kv in String(args.get("points", "")).split(",", false):
 		for i in int(kv.get_slice(":", 1)):
 			_add_point(kv.get_slice(":", 0), 1)
 	if step == "manager":
-		return
-	show_offers()
-	_choose(int(args.get("offer", "0")))
-	if step == "offers":
 		return
 	_begin()
 	if step == "squad":
@@ -111,7 +110,7 @@ func show_title(has_saves: bool) -> void:
 	sub.add_theme_color_override("font_outline_color", Color("#3a2430"))
 	v.add_child(sub)
 	v.add_child(_gap(36))
-	var nb: Button = m._button("새 게임", m.HI, m.INK, show_manager)
+	var nb: Button = m._button("새 게임", m.HI, m.INK, show_meeting)
 	nb.custom_minimum_size = Vector2(260, 52)
 	v.add_child(nb)
 	if has_saves:
@@ -124,12 +123,36 @@ func show_title(has_saves: bool) -> void:
 
 
 
+## The principal's opening lines, then the form (show_manager).
+func show_meeting() -> void:
+	var msg := {"cmd": "meeting"}
+	if seed_text.is_valid_int():
+		msg["seed"] = int(seed_text)
+	meeting = m._call(msg)
+	if meeting.is_empty():
+		return
+	seed_text = str(meeting["seed"])   # going back keeps the same world
+	_clear("school")
+	figures = {}
+	var stage := _stage()
+	var principal := Figure.new().setup(meeting["principal_look"], "suit")
+	principal.size = Vector2(32 * 4, 80 * 4)
+	principal.position = Vector2(stage.size.x / 2 - 64, 140)
+	stage.add_child(principal)
+	figures["principal"] = principal
+	var ls := []
+	for l in meeting["lines"]:
+		ls.append({"speaker": l["speaker"], "text": l["text"], "focus": "principal" if l["speaker"] != "" else ""})
+	_dialogue(ls, show_manager)
+	show()
+
+
 func show_manager() -> void:
 	_clear("ground")
 	options = m._call({"cmd": "manager_options"})
 	for k in options.get("stats", {}):
-		points[k] = points.get(k, 0)    # kept when coming back from the offers
-	var v := _page_column("어떤 감독인가?")
+		points[k] = points.get(k, 0)
+	var v := _page_column("교장 선생님께 소개하기")
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -237,8 +260,14 @@ func show_manager() -> void:
 		ironman_box.add_theme_color_override(st, m.INK)
 	ironman_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	f.add_child(ironman_box)
+	f.add_child(m._label("학교 이름", 15, m.MUTED))
+	school_edit = LineEdit.new()
+	school_edit.custom_minimum_size = Vector2(160, 0)
+	school_edit.max_length = 8
+	school_edit.text = meeting.get("school_name", "")
+	f.add_child(school_edit)
 	f.add_child(m._button("뒤로", m.SEL, m.INK, _back_to_title))
-	f.add_child(m._button("부임 제안 받기  ▶", m.GRASS, Color.WHITE, show_offers))
+	f.add_child(m._button("부임하기  ▶", m.GRASS, Color.WHITE, _begin))
 	name_edit.text = mgr_name
 	ironman_box.button_pressed = ironman
 	_set_background(background if background != "" else bg_cards[0][0])
@@ -293,115 +322,10 @@ func _manager_msg() -> Dictionary:
 	return {"name": mgr_name, "background": background, "points": points}
 
 
-func show_offers() -> void:
+func _begin() -> void:
 	mgr_name = name_edit.text
 	ironman = ironman_box.button_pressed
-	var msg := {"cmd": "offers", "manager": _manager_msg()}
-	if seed_text.is_valid_int():
-		msg["seed"] = int(seed_text)
-	offer_reply = m._call(msg)
-	if offer_reply.is_empty():
-		return
-	seed_text = str(offer_reply["seed"])   # going back keeps the same world and schools
-	_clear("ground")
-	var mgr: Dictionary = offer_reply["manager"]
-	var who: String = ("%s 감독님께" % mgr["name"]) if mgr["name"] != "" else "감독님께"
-	var v := _page_column(who + ", 부임 제안서가 도착했다")
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(row)
-	cards = []
-	for o in offer_reply["offers"]:
-		var card := _card(o)
-		row.add_child(card)
-		cards.append([int(o["id"]), card, o])
-	var f := _footer(v)
-	f.add_child(m._label("학교 이름", 15, m.MUTED))
-	school_edit = LineEdit.new()
-	school_edit.custom_minimum_size = Vector2(160, 0)
-	school_edit.max_length = 8
-	school_edit.tooltip_text = "바꾸고 싶으면 고치세요"
-	f.add_child(school_edit)
-	var note: Label = m._label("아이언맨 모드" if ironman else "", 14, m.MUTED)
-	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	f.add_child(note)
-	f.add_child(m._button("뒤로", m.SEL, m.INK, show_manager))
-	f.add_child(m._button("이 제안 수락하기  ▶", m.GRASS, Color.WHITE, _begin))
-	_choose(0)
-	show()
-
-
-func _card(c: Dictionary) -> Control:
-	var b := PanelContainer.new()
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.mouse_filter = Control.MOUSE_FILTER_STOP
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.gui_input.connect(func(ev):
-		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			_choose(int(c["id"])))
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	b.add_child(v)
-	v.add_child(m._label("부임 제안서", 13, m.MUTED, m.bold_font))
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 12)
-	v.add_child(top)
-	var em := Emblem.new()
-	em.color = EMBLEM.get(c["situation"], m.GRASS)
-	em.letter = String(c["school"]).left(1)
-	em.custom_minimum_size = Vector2(64, 72)
-	top.add_child(em)
-	var tv := VBoxContainer.new()
-	tv.add_theme_constant_override("separation", 0)
-	tv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(tv)
-	tv.add_child(m._label(c["school"], 30, m.INK, m.title_font))
-	tv.add_child(m._label("%s · %s" % [c["region"], c["name"]], 14, m.MUTED))
-	var tag: Label = m._label(c["tagline"], 16, m.DIRT, m.bold_font)
-	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(tag)
-	v.add_child(m._rule())
-	for fact in c["facts"]:
-		var l: Label = m._label("·  " + fact, 15)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(l)
-	v.add_child(_gap(6))
-	var g: Array = c["by_grade"]
-	v.add_child(m._kv("부원", "%d명  (1·2·3학년 %d·%d·%d)" % [c["players"], g[0], g[1], g[2]]))
-	v.add_child(m._kv("리그 전력", "%s %d개 학교 중 %d위" % [c.get("group", c["region"]), c["region_size"], c["strength_rank"]]))
-	var gr: Array = m._grade(c["reputation"] * 100)
-	v.add_child(m._kv("명성", gr[0]))
-	var sp := Control.new()
-	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(sp)
-	var gp := PanelContainer.new()
-	gp.add_theme_stylebox_override("panel", m._box(m.SEL, Color.TRANSPARENT, 8, 10))
-	v.add_child(gp)
-	var gv := VBoxContainer.new()
-	gv.add_theme_constant_override("separation", 2)
-	gp.add_child(gv)
-	gv.add_child(m._label("첫 목표", 13, m.MUTED, m.bold_font))
-	var gl: Label = m._label(c["goal"], 15, m.INK, m.bold_font)
-	gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	gv.add_child(gl)
-	for n in _all(v):
-		n.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return b
-
-
-func _choose(id: int) -> void:
-	chosen = id
-	for c in cards:
-		var on: bool = c[0] == id
-		c[1].add_theme_stylebox_override("panel", m._box(m.CARD, m.HI if on else m.LINE, 12, 20, 5 if on else 2))
-		c[1].modulate = Color.WHITE if on else Color(0.9, 0.9, 0.9)
-		if on:
-			school_edit.text = c[2]["school"]
-
-
-func _begin() -> void:
-	var msg := {"cmd": "new", "seed": offer_reply["seed"], "manager": _manager_msg(), "offer": chosen,
+	var msg := {"cmd": "new", "seed": meeting["seed"], "manager": _manager_msg(),
 		"school_name": school_edit.text, "ironman": ironman}
 	var reply: Dictionary = m._call(msg)
 	if reply.is_empty():

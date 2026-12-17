@@ -334,27 +334,22 @@ def cmd_careers(args: argparse.Namespace) -> None:
     scores: list[int] = []
     parts: dict[str, list[int]] = defaultdict(list)
     verdicts: Counter = Counter()
-    by_origin: dict[str, list[int]] = defaultdict(list)
     for s in range(args.seeds):
-        for offer in range(3):
-            eng = origins.new_engine(args.seed + s, mgr, offer)
-            origin = eng.world.origin
-            for _ in range(args.years):
-                for r in eng.run_year():
-                    for e in r.events:
-                        if e.kind == "contract_review":
-                            scores.append(e.data["score"])
-                            by_origin[origin].append(e.data["score"])
-                            for k, v in e.data["parts"].items():
-                                parts[k].append(v)
-                            verdicts[e.data["verdict"]] += 1
-                        elif e.kind in ("career_offers", "career_move", "career_warning", "dismissal"):
-                            verdicts[e.kind] += 1
-    print(f"== Careers: {args.seeds} worlds x 3 offers x {args.years} years, auto manager ==")
+        eng = origins.new_engine(args.seed + s, mgr)
+        for _ in range(args.years):
+            for r in eng.run_year():
+                for e in r.events:
+                    if e.kind == "contract_review":
+                        scores.append(e.data["score"])
+                        for k, v in e.data["parts"].items():
+                            parts[k].append(v)
+                        verdicts[e.data["verdict"]] += 1
+                    elif e.kind in ("career_offers", "career_move", "career_warning", "dismissal"):
+                        verdicts[e.kind] += 1
+    print(f"== Careers: {args.seeds} worlds x {args.years} years, auto manager ==")
     print(f"  review score  mean {st.mean(scores):.1f}  sd {st.pstdev(scores):.1f}  "
           f"below 60: {sum(x < 60 for x in scores) / len(scores):.0%}")
     print("  parts:", "  ".join(f"{k} {st.mean(v):.1f}" for k, v in parts.items()))
-    print("  by first school:", "  ".join(f"{k} {st.mean(v):.1f}" for k, v in by_origin.items()))
     print("  verdicts:", dict(verdicts))
 
 

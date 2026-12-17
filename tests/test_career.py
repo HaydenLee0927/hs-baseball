@@ -108,11 +108,9 @@ def test_retiring_is_only_the_users_choice_and_ends_the_game():
         eng.advance_week()
 
 
-def test_first_contract_length_comes_from_the_offer():
+def test_first_contract_length_comes_from_the_start():
     mgr = origins.make_manager("", "pro", {"coaching": 2, "scouting": 1, "network": 2})
-    for o in origins.offers(3, mgr):
-        e = origins.new_engine(3, mgr, o["id"])
-        assert e.career.contract_years == o["contract_years"] == origins.SITUATIONS[o["situation"]]["contract_years"]
+    assert origins.new_engine(3, mgr).career.contract_years == origins.START["contract_years"]
 
 
 def test_bridge_career_screen_and_choosing_an_offer(tmp_path, monkeypatch):

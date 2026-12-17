@@ -69,7 +69,7 @@ var rival_view
 var settings_popup
 var tutorial
 var decisions := []         # special-event decisions waiting for the manager
-var club := {}              # discipline, support, event options (bridge "events" minus decisions)
+var club := {}              # discipline, support (bridge "events" minus decisions)
 var decision_btn: Button
 var watch_games := true     # play our games on the in-game screen
 var busy := false
@@ -1086,9 +1086,9 @@ func _run_automation() -> void:
 	if args.is_empty():
 		return
 	group = args.get("group", group)
-	if args.has("seed") and args.has("offer"):   # --offer=N: a new game at the N-th job offer
+	if args.has("seed") and args.has("start"):   # --start: a new game as the intro makes it (low-ranked school)
 		var mgr := {"name": "", "background": "pro", "points": {"coaching": 2, "scouting": 1, "network": 2}}
-		state = _call({"cmd": "new", "seed": int(args["seed"]), "manager": mgr, "offer": int(args["offer"])})["state"]
+		state = _call({"cmd": "new", "seed": int(args["seed"]), "manager": mgr})["state"]
 	elif args.has("seed"):
 		state = _call({"cmd": "new", "seed": int(args["seed"])})["state"]
 	_render()

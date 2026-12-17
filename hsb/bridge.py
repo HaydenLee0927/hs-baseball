@@ -23,7 +23,6 @@ line to stdin and reads one JSON reply per line from stdout:
                                -> this week's talks (keep our player / recruit theirs)
     {"cmd": "events"}          -> club state (discipline, support) and open event decisions
     {"cmd": "choose", "id": "ev3", "option": "protect"}   -> answer a decision, returns its news
-    {"cmd": "event_config", "bullying": false}   -> turn the bullying event off (or on)
     {"cmd": "saves"}           -> every save slot and what is in it
     {"cmd": "save", "slot": "1"}
     {"cmd": "load", "slot": "1"}
@@ -34,10 +33,9 @@ line to stdin and reads one JSON reply per line from stdout:
                                   key moment, else the normal advance reply plus "events"
     {"cmd": "decide", "choice": "bunt"}   -> answer the pending decision, same replies
     {"cmd": "manager_options"} -> stats and backgrounds for making the manager (origins)
-    {"cmd": "offers", "seed": null, "manager": {"name": "", "background": "pro", "points": {...}}}
-                               -> the job offers from this world's schools, and the seed used
-    {"cmd": "new", "seed": 5, "manager": {...}, "offer": 0, "school_name": "", "ironman": false}
-                               -> take over that school (without manager/offer: a plain world)
+    {"cmd": "meeting", "seed": null} -> the principal's opening lines, a seed, and the default school name
+    {"cmd": "new", "seed": 5, "manager": {...}, "school_name": "", "ironman": false}
+                               -> take over the low-ranked school (without manager: a plain world)
     {"cmd": "intro"}           -> appointment scene, first squad, first goal (origins.intro)
     {"cmd": "career"}          -> contract, this year's review so far, past reviews, job offers
     {"cmd": "career_choose", "offer": 0}   -> after a firing: take that school's offer
@@ -356,13 +354,13 @@ class Session:
         self.new_game(seed, ironman)
 
     def new_game(self, seed: int | None, ironman: bool, manager: dict | None = None,
-                 offer: int | None = None, school_name: str | None = None) -> None:
+                 school_name: str | None = None) -> None:
         if seed is None:
             seed = new_seed()
-        if manager is None or offer is None:
+        if manager is None:
             self.engine = Engine.new(seed=seed)
         else:
-            self.engine = origins.new_engine(seed, manager, offer, school_name)
+            self.engine = origins.new_engine(seed, manager, school_name)
         self.ironman = ironman
 
     def autosave(self) -> None:
@@ -496,15 +494,11 @@ def handle(session: Session, msg: dict) -> dict:
         news = engine.choose_event(str(msg["id"]), str(msg["option"]))
         return {"news": [e.text for e in news], "notices": notices(engine, news),
                 "events": engine.hooks.events.view(engine)}
-    if cmd == "event_config":
-        engine.set_event_options(**{k: v for k, v in msg.items() if k != "cmd"})
-        return engine.hooks.events.view(engine)
     if cmd == "manager_options":
         return origins.manager_options()
-    if cmd == "offers":
+    if cmd == "meeting":
         seed = msg.get("seed") or new_seed()
-        manager = manager_from(msg)
-        return {"seed": seed, "manager": manager, "offers": origins.offers(seed, manager)}
+        return {**origins.meeting(), "seed": seed, "school_name": origins.default_school_name(seed)}
     if cmd == "intro":
         return origins.intro(engine)
     if cmd == "career":
@@ -538,7 +532,7 @@ def handle(session: Session, msg: dict) -> dict:
     if cmd == "new":
         manager = manager_from(msg) if "manager" in msg else None
         session.new_game(msg.get("seed"), bool(msg.get("ironman", False)),
-                         manager, msg.get("offer"), msg.get("school_name"))
+                         manager, msg.get("school_name"))
         session.autosave()
         return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "assign":

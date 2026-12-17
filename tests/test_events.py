@@ -134,18 +134,6 @@ def test_cover_up_comes_back_at_the_draft_and_can_cost_the_job():
     assert any(e.kind == "dismissal" for e in st._check_support(eng, eng.rng)) and st.dismissed
 
 
-def test_bullying_can_be_turned_off():
-    eng = Engine.new(seed=1)
-    eng.set_event_options(bullying=False)
-    force_bullying(eng)
-    for _ in range(30):
-        eng.hooks.events.discipline = 0.0
-        r = eng.advance_week()
-        assert not any(e.data.get("event") == "bullying" for e in r.events)
-    with pytest.raises(ValueError):
-        eng.set_event_options(no_such_event=False)
-
-
 def test_ban_keeps_the_team_out_of_nationals():
     eng = Engine.new(seed=4)
     st = eng.hooks.events
@@ -189,7 +177,6 @@ def test_bridge_choose_and_config():
     d = reply["decisions"][0]
     out = handle(s, {"cmd": "choose", "id": d["id"], "option": d["options"][-1]["key"]})
     assert out["news"] and not out["events"]["decisions"]
-    assert handle(s, {"cmd": "event_config", "bullying": False})["options"]["bullying"] is False
     assert set(handle(s, {"cmd": "events"})["support"]) == {"school", "alumni", "parents"}
 
 

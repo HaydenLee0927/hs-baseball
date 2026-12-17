@@ -122,8 +122,6 @@ def _overuse(engine, st, prm, actors):
 
 
 def _bullying(engine, st, prm, actors):
-    if not st.options.get("bullying", True):
-        return None
     if actors is not None:
         ok = _has(engine, actors, "senior", "junior") and st.discipline < prm["still_discipline"]
         return actors if ok else None
@@ -242,13 +240,12 @@ class Watch:
 
 
 class SeasonEvents:
-    """The special-events hook. Options: bullying=False turns the bullying event off."""
+    """The special-events hook."""
 
-    def __init__(self, data: dict[str, Any] | None = None, bullying: bool = True):
+    def __init__(self, data: dict[str, Any] | None = None):
         self._custom = data
         self._data = data or load_data()
         s = self.settings
-        self.options: dict[str, bool] = {"bullying": bullying}
         self.discipline: float = s["start_discipline"]
         self.support: dict[str, float] = dict(s["start_support"])
         self.omens: dict[str, tuple[int, Actors]] = {}        # event -> (abs week due, actors)
@@ -290,14 +287,6 @@ class SeasonEvents:
     @property
     def events(self) -> dict[str, dict]:
         return self._data["events"]
-
-    def set_options(self, **opts: bool) -> None:
-        for k, v in opts.items():
-            if k not in self.options:
-                raise ValueError(f"unknown event option {k!r}")
-            self.options[k] = bool(v)
-        if not self.options["bullying"]:     # off means off, including what was on the way
-            self.omens.pop("bullying", None)
 
     def academics(self, p: "Player") -> float:
         return _trait(p.id, "academics") + self.academic_bonus.get(p.id, 0.0)
@@ -401,11 +390,11 @@ class SeasonEvents:
         return out + self._check_support(engine, engine.rng)
 
     def view(self, engine: "Engine") -> dict[str, Any]:
-        """What the club screen shows: state, open decisions, options."""
+        """What the club screen shows: state, open decisions."""
         now = engine.world.abs_week
         return {
             "discipline": round(self.discipline), "support": {k: round(v) for k, v in self.support.items()},
-            "options": dict(self.options), "dismissed": self.dismissed,
+            "dismissed": self.dismissed,
             "ban_weeks_left": max(0, self.bans.get(engine.world.user_team_id, 0) - now),
             "decisions": [self._decision_data(engine, p) for p in self.pending.values()],
         }
@@ -442,8 +431,6 @@ class SeasonEvents:
         for name, ev in self.events.items():
             trig = ev.get("trigger")
             if trig is None or name in busy:
-                continue
-            if ev.get("toggle") and not self.options.get(ev["toggle"], True):
                 continue
             if self.fired.get((engine.world.year, name), 0) >= ev.get("per_year", 99):
                 continue

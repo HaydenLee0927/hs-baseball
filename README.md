@@ -224,8 +224,7 @@ him about 5 times in 6; a promise that fits his values keeps him.
   a serious incident (`incident` >= `serious_incident` in events.json: the cover-up
   coming out, the audit, the favoritism scandal); otherwise the principal only warns
   (school support 25 or below) and it counts at the contract review (see below).
-- `engine.set_event_options(bullying=False)` (bridge: `event_config`) turns the
-  bullying event off.
+- The bullying event is always on: there is no option to turn it off.
 - All text, thresholds and effects are data. Each option's `effects` is a list of
   ops (`suspend`, `support`, `risk`, `ban_nationals`, ...; full list in `EFFECTS`).
   Names go in as `{player}`, `{senior}`, `{junior}`, `{rival}`, `{school}`, and the
@@ -242,8 +241,7 @@ only show up for strong schools).
 
 `hsb/career.py` (`engine.career`), from the design confirmed on Dec 12:
 
-- The manager is on a 1-3 year contract. The first one comes with the job offer
-  (powerhouse 1 year, steady/fallen 2, new/rural 3); later offers give strong schools
+- The manager is on a 1-3 year contract. The first one is 3 years (the low-ranked start school); later offers give strong schools
   1 year, middling 2, weak 3.
 - Week 50 is the review (재계약 평가). The score out of 100: results against what the
   school expects (40; the expectation is half its name, half its squad's national

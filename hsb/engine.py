@@ -270,10 +270,6 @@ class Engine:
         """End the manager's career. Only ever by the user's choice."""
         return self.career.retire(self)
 
-    def set_event_options(self, **options: bool) -> None:
-        """Event settings, e.g. set_event_options(bullying=False) turns the bullying event off."""
-        self.hooks.events.set_options(**options)
-
     def coach_hours(self) -> float:
         """Weekly coach hours: 10 plus what the head coach adds (extra_hours)."""
         head = self.coaching.head

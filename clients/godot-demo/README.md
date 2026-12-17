@@ -133,7 +133,7 @@
 ![재계약 평가](screenshots/career-review.png)
 ![감독 제안](screenshots/career-offers.png)
 
-스크린샷: `godot --path . -- --seed=5 --career=review --shot=out.png`, `--seed=1 --offer=0 --career=offers [--take]` (`--offer=N`: 인트로의 N번째 부임 제안으로 새 게임)
+스크린샷: `godot --path . -- --seed=5 --career=review --shot=out.png`, `--seed=1 --start --career=offers [--take]` (`--start`: 인트로와 같은 시작 학교로 새 게임)
 
 ## 수석코치
 
@@ -207,19 +207,18 @@
 ## 인트로 / 새 게임 흐름
 
 실행하면 바로 명단이 아니라 타이틀부터 시작합니다:
-타이틀 → 감독 만들기(경력 + 능력치 배분) → 부임 제안서(이 세계의 실제 학교 3곳) → 감독 부임 장면 → 첫 선수단 만남 → 첫 목표 → 첫 주.
+타이틀 → 교장 선생님과 첫 면담(대사) → 소개 화면(감독 이름, 경력, 능력치, 학교 이름, 아이언맨) → 부임 대사 → 첫 선수단 만남 → 첫 목표 → 첫 주. 시작 학교는 항상 이 세계의 하위권 학교 한 곳입니다.
 
 ![감독 만들기](screenshots/intro-manager.png)
-![부임 제안서](screenshots/intro-offers.png)
 
-- 감독 능력치는 엔진에 실제로 들어갑니다: 지도력 = 훈련 효율, 스카우트 안목 = 유망주 범위 폭, 인맥 = 스카우트 인맥 + 더 좋은 학교의 제안.
-- 제안서마다 학교 사정(몰락한 명문, 신생팀, 시골 약체, 중위권, 지역 강호)이 있고, 사정이 선수단, 부임 장면 대사, 첫 목표를 정합니다.
-- 경력, 능력치, 학교 사정, 대사, 목표는 모두 `hsb/origins.py` 의 데이터입니다. 화면(`intro.gd`)은 엔진이 보내 주는 것만 그립니다.
-- 세계(시드)는 화면에 보이지 않습니다. 새 게임마다 무작위로 정해지고, 제안서에서 뒤로 가도 같은 세계가 유지됩니다. 남기고 싶으면 일반 게임처럼 세이브 포인트에 저장합니다.
-- 아이언맨은 감독 만들기 화면에서 고릅니다. 저장 창의 '새 게임'도 이 흐름으로 옵니다.
+- 감독 능력치는 엔진에 실제로 들어갑니다: 지도력 = 훈련 효율, 스카우트 안목 = 유망주 범위 폭, 인맥 = 스카우트 인맥.
+- 학교 폭력(팀 내 괴롭힘) 이벤트는 항상 켜져 있고 끄는 옵션이 없습니다.
+- 경력, 능력치, 면담·부임 대사, 목표는 모두 `hsb/origins.py` 의 데이터입니다. 화면(`intro.gd`)은 엔진이 보내 주는 것만 그립니다.
+- 세계(시드)는 화면에 보이지 않습니다. 새 게임마다 무작위로 정해지고, 소개 화면에서 뒤로 가도 같은 세계가 유지됩니다. 남기고 싶으면 일반 게임처럼 세이브 포인트에 저장합니다.
+- 아이언맨은 소개 화면에서 고릅니다. 저장 창의 '새 게임'도 이 흐름으로 옵니다.
 - 전신 픽셀 캐릭터(`figure.gd`, 약 4.7등신)는 초상화 부위 그림의 머리 + 임시로 그린 몸입니다.
 
-스크린샷: `godot --path . -- --intro=title|manager|offers|appoint|squad|goal --seed=3 (문서용 고정 세계) --background=ob --points=network:3,coaching:2 --offer=0 --line=2 --shot=out.png`
+스크린샷: `godot --path . -- --intro=title|meeting|manager|squad|goal --seed=3 (문서용 고정 세계) --background=ob --points=network:3,coaching:2 --school=한빛고 --line=2 --shot=out.png`
 
 ## Godot ↔ 파이썬 엔진 연결 방식
 

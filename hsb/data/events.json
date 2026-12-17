@@ -73,7 +73,6 @@
     "bullying": {
       "title": "팀 내 괴롭힘",
       "incident": 3,
-      "toggle": "bullying",
       "trigger": "bullying",
       "params": {"discipline": 38, "character": 25, "still_discipline": 45},
       "per_year": 1,
