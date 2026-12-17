@@ -194,9 +194,8 @@ func _freshmen(c: Dictionary) -> void:
 			color = m.WARN
 		var hand := "%s투%s타" % ["우" if p["throws"] == "R" else "좌", "우" if p["bats"] == "R" else ("좌" if p["bats"] == "L" else "양")]
 		var quote := _quote(p["name"], "ceremony.freshman.default")
-		if r != null:   
-			var kin := "형" if r["kind"] == "sibling" else "아버지"
-			quote = _quote(p["name"], "ceremony.freshman.relative.%d" % (1 + absi(hash(p["name"])) % 2)).replace("{kin}", kin)
+		if r != null:   # a sibling or son of a graduate
+			quote = _quote(p["name"], "ceremony.freshman.relative").replace("{kin}", "형" if r["kind"] == "sibling" else "아버지")
 		grid.add_child(_card(p, tag, color, hand, quote))
 	if c["players"].is_empty():
 		grid.add_child(m._label("올해는 신입생이 없습니다.", 16, m.MUTED))

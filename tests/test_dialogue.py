@@ -55,3 +55,8 @@ def test_multiline_text_survives(data):
     doc = dialogue.export_markdown()
     assert "<br>" in doc            # tips have two-line bodies
     assert dialogue.sync(doc, dry=True) == []
+
+
+def test_markdown_escapes_from_an_exported_doc_are_undone(data):
+    doc = dialogue.export_markdown().replace("[제보]", "\\[제보\\]").replace("<br>", "\\<br>")
+    assert dialogue.sync(doc, dry=True) == []

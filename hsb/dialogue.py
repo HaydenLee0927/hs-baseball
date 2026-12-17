@@ -52,6 +52,15 @@ def say(slot_id: str, key: object = None, **names: object) -> str:
     return fill(text, {k: str(v) for k, v in names.items()})
 
 
+def slot_ids(prefix: str) -> list[str]:
+    """Ids starting with `prefix`, in file order (a scene is slots prefix1, prefix2, ...)."""
+    return [k for k in _slots() if k.startswith(prefix)]
+
+
+def speaker(slot_id: str) -> str:
+    return _slots()[slot_id].get("speaker", "")
+
+
 def client_lines() -> dict[str, list[str]]:
     """Slots the Godot client reads itself (bridge cmd "dialogue")."""
     return {k: list(v["text"]) for k, v in _slots().items() if v.get("client")}
@@ -106,6 +115,8 @@ def export_markdown() -> str:
     return "\n".join(out).lstrip("\n") + "\n"
 
 
+# A document exported as markdown escapes punctuation: \[ \< \| ... (cells keep the plain characters)
+_UNESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!<>|~])")
 _ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|(.*)\|\s*$")
 
 
@@ -117,7 +128,7 @@ def parse_markdown(text: str) -> dict[str, str]:
         if not m:
             continue
         cells = re.split(r"(?<!\\)\|", m.group(2))
-        t = cells[-1].strip().replace("\\|", "|").replace("<br>", "\n")
+        t = _UNESCAPE.sub(r"\1", cells[-1].strip()).replace("<br>", "\n")
         found[m.group(1)] = t
     return found
 

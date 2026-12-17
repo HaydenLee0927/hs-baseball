@@ -22,6 +22,8 @@ import random
 import zlib
 
 from .calendar import CALENDAR, WEEKS_PER_YEAR
+from . import dialogue
+from .dialogue import say
 from .constitution import roll_constitution
 from .engine import Engine
 from .player import generate_player
@@ -52,18 +54,8 @@ START = {
     "roster_quality": 0.15,     # who is on the team
     "reputation": 0.12,         # what the name pulls in at recruiting
     "goal": {"kind": "wins", "target": 2, "text": "전반기 주말리그 2승"},
-    # First meeting, before the manager is made. {school} = the school's default name.
-    "meeting": [
-        ["교장", "어서 오세요. 새로 부임하시는 감독님이시군요."],
-        ["교장", "솔직히 말씀드리면, 우리 야구부는 이 지역 리그에서 하위권입니다."],
-        ["교장", "그래도 아이들은 야구를 좋아해요. 감독님께 몇 가지만 여쭙겠습니다."],
-    ],
-    # After the questions, with the real roster's names filled in.
-    "appointment": [
-        ["교장", "좋습니다. 그럼 {school}의 야구부를 부탁드립니다."],
-        ["", "낡은 운동장 너머로, 야구부 아이들이 기다리고 있었다."],
-    ],
-    "captain_line": "주장 {captain}입니다. 저희, 올해는 제대로 한번 해보고 싶습니다.",
+    # The words (meeting, appointment, squad intros) are in data/dialogue.json, slots intro.*
+    # (speaker and text); edit them there or through the dialogue document (hsb/dialogue.py).
 }
 
 
@@ -91,7 +83,8 @@ def make_manager(name: str, background: str, points: dict[str, int]) -> dict:
 def meeting() -> dict:
     """The principal's opening lines, and the default school name offered for the form."""
     return {"principal_look": staff_look("principal"),
-            "lines": [{"speaker": sp, "text": t.format(school="우리 학교")} for sp, t in START["meeting"]]}
+            "lines": [{"speaker": dialogue.speaker(i), "text": say(i, school="우리 학교")}
+                      for i in dialogue.slot_ids("intro.meeting.")]}
 
 
 def default_school_name(seed: int) -> str:
@@ -210,14 +203,14 @@ def intro(engine: Engine) -> dict:
     who = _pick(team)
     names = {k: p.name for k, p in who.items()} | {"school": team.name}
     squad = [
-        {"id": who["captain"].id, "role": "주장", "line": s["captain_line"].format(**names)},
+        {"id": who["captain"].id, "role": "주장", "line": say("intro.captain", **names)},
         {"id": who["ace"].id, "role": "에이스",
-         "line": f"{who['ace'].name}, {who['ace'].grade}학년 투수입니다. 마운드는 맡겨 주세요."},
-        {"id": who["rookie"].id, "role": "1학년",
-         "line": f"{who['rookie'].name}입니다! 아직 아무것도 모르지만, 열심히 하겠습니다."},
+         "line": say("intro.ace", ace=who["ace"].name, grade=who["ace"].grade)},
+        {"id": who["rookie"].id, "role": "1학년", "line": say("intro.rookie", **names)},
     ]
     return {"name": s["name"], "school": team.name, "region": team.region,
             "manager": w.manager,
-            "appointment": [{"speaker": sp, "text": t.format(**names)} for sp, t in s["appointment"]],
+            "appointment": [{"speaker": dialogue.speaker(i), "text": say(i, **names)}
+                            for i in dialogue.slot_ids("intro.appointment.")],
             "principal_look": staff_look("principal"),
             "squad": squad, "goal": goal_status(engine)}
