@@ -36,6 +36,8 @@ line to stdin and reads one JSON reply per line from stdout:
     {"cmd": "meeting", "seed": null} -> the principal's opening lines, a seed, and the default school name
     {"cmd": "new", "seed": 5, "manager": {...}, "school_name": "", "ironman": false}
                                -> take over the low-ranked school (without manager: a plain world)
+    {"cmd": "dialogue"}        -> {"lines": {slot id: [variants]}} for slots the client shows itself
+                               (ceremony quotes, first-play tips; data/dialogue.json)
     {"cmd": "intro"}           -> appointment scene, first squad, first goal (origins.intro)
     {"cmd": "career"}          -> contract, this year's review so far, past reviews, job offers
     {"cmd": "career_choose", "offer": 0}   -> after a firing: take that school's offer
@@ -64,7 +66,7 @@ import zlib
 from .calendar import CALENDAR, TOURNAMENTS
 from .draft import KIND_KO
 from .engine import COACH_HOURS_PER_WEEK, Engine
-from . import origins
+from . import dialogue, origins
 from .game import GameResult
 from .live import LiveWeek
 from .player import Player
@@ -499,6 +501,8 @@ def handle(session: Session, msg: dict) -> dict:
     if cmd == "meeting":
         seed = msg.get("seed") or new_seed()
         return {**origins.meeting(), "seed": seed, "school_name": origins.default_school_name(seed)}
+    if cmd == "dialogue":
+        return {"lines": dialogue.client_lines()}
     if cmd == "intro":
         return origins.intro(engine)
     if cmd == "career":

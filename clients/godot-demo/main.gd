@@ -28,6 +28,8 @@ const PITCHER_COLS := [["", 30], ["이름", 96], ["학년", 40], ["투", 30], ["
 const HITTER_COLS := [["", 30], ["이름", 96], ["학년", 40], ["위치", 44], ["컨택", 44], ["파워", 44],
 	["선구", 44], ["주력", 44], ["수비", 44], ["피로", 44], ["이번 주 훈련", 0]]
 
+## In-game lines from the engine (data/dialogue.json): slot id -> [variants]. Use say().
+var dialogue := {}
 var title_font: Font
 var body_font: Font
 var bold_font: FontVariation
@@ -95,6 +97,7 @@ func _ready() -> void:
 		_show_error("엔진은 시작됐지만 응답이 없습니다. Godot 출력 창의 오류를 확인하세요.")
 		_run_automation()
 		return
+	dialogue = _call({"cmd": "dialogue"}).get("lines", {})
 	schedule = _call({"cmd": "schedule"}).get("weeks", [])
 	on_events(_call({"cmd": "events"}))
 	_render()
@@ -160,6 +163,14 @@ func _show_error(text: String) -> void:
 	l.custom_minimum_size.x = 600
 	roster_box.add_child(_pad(l, 14, 14))
 	_log("[color=#b23a1e]엔진 연결 실패. 위 명단 칸의 안내를 보세요.[/color]")
+
+
+## One variant of a dialogue slot, picked by `key` (same key, same variant).
+func say(id: String, key := "") -> String:
+	var v: Array = dialogue.get(id, [])
+	if v.is_empty():
+		return ""
+	return v[absi(hash(key)) % v.size()]
 
 
 func _call(msg: Dictionary) -> Dictionary:

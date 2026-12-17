@@ -129,8 +129,7 @@ func _draft(c: Dictionary) -> void:
 		for card in grid.get_children():
 			card.modulate = Color.WHITE
 			_set_tag(card, "지명되지 않음", m.MUTED)
-			_set_quote(card, _quote(card.get_meta("name"), ["아직 끝이 아닙니다. 다시 도전하겠습니다.",
-				"여기서 배운 야구, 어디서든 이어가겠습니다.", "아쉽지만 후회는 없습니다."]))
+			_set_quote(card, _quote(card.get_meta("name"), "ceremony.draft.undrafted"))
 	else:
 		ok.text = "모두 보기"
 		timer.start()
@@ -150,10 +149,7 @@ func _reveal_next() -> void:
 	var p: Dictionary = item[1]
 	card.modulate = Color.WHITE
 	_set_tag(card, "%d라운드 지명! (전체 %d순위)" % [p["round"], p["pick"]], m.WARN)
-	var lines := ["감독님, 프로에서 꼭 인사드리러 오겠습니다!", "꿈이 이루어졌습니다…!", "후배들아, 다음은 너희 차례다!"]
-	if p["round"] == 1:
-		lines = ["1라운드…! 믿기지가 않습니다!", "어머니, 해냈어요!"]
-	_set_quote(card, _quote(p["name"], lines))
+	_set_quote(card, _quote(p["name"], "ceremony.draft.first_round" if p["round"] == 1 else "ceremony.draft.picked"))
 	var tw := create_tween()
 	card.pivot_offset = card.size / 2
 	card.scale = Vector2(1.08, 1.08)
@@ -169,12 +165,12 @@ func _graduation(c: Dictionary) -> void:
 	subtitle.text = "%d년 2월 · 3학년 %d명이 학교를 떠납니다" % [c["year"] + 1, c["players"].size()]
 	for p in c["players"]:
 		var tag := "프로 지명 %d라운드" % p["round"] if p["round"] != null else "졸업"
-		var lines := ["감독님, 3년 동안 감사했습니다.", "이 유니폼, 평생 잊지 않겠습니다.", "후배들아, 전국 제패는 너희가 해라!"]
+		var slot := "ceremony.graduation.default"
 		if p["round"] != null:
-			lines = ["프로 무대에서 학교 이름을 알리겠습니다.", "여기서 시작한 야구, 프로에서 이어가겠습니다."]
+			slot = "ceremony.graduation.pro"
 		elif p["season"].begins_with("올해 출전"):
-			lines = ["벤치에서도 함께여서 행복했습니다.", "응원석에서 늘 지켜보겠습니다."]
-		grid.add_child(_card(p, tag, m.WARN if p["round"] != null else m.GRASS, p["season"], _quote(p["name"], lines)))
+			slot = "ceremony.graduation.bench"
+		grid.add_child(_card(p, tag, m.WARN if p["round"] != null else m.GRASS, p["season"], _quote(p["name"], slot)))
 	if c["players"].is_empty():
 		grid.add_child(m._label("올해는 졸업생이 없습니다.", 16, m.MUTED))
 
@@ -197,11 +193,11 @@ func _freshmen(c: Dictionary) -> void:
 			tag = "★ " + tag
 			color = m.WARN
 		var hand := "%s투%s타" % ["우" if p["throws"] == "R" else "좌", "우" if p["bats"] == "R" else ("좌" if p["bats"] == "L" else "양")]
-		var lines := ["잘 부탁드립니다!", "3년 안에 전국 우승, 하고 싶습니다.", "선배들처럼 되고 싶어요."]
-		if r != null:
-			lines = ["%s 이야기 듣고 이 학교에 왔습니다." % ("형" if r["kind"] == "sibling" else "아버지"),
-				"%s보다 잘하는 게 목표입니다!" % ("형" if r["kind"] == "sibling" else "아버지")]
-		grid.add_child(_card(p, tag, color, hand, _quote(p["name"], lines)))
+		var quote := _quote(p["name"], "ceremony.freshman.default")
+		if r != null:   
+			var kin := "형" if r["kind"] == "sibling" else "아버지"
+			quote = _quote(p["name"], "ceremony.freshman.relative.%d" % (1 + absi(hash(p["name"])) % 2)).replace("{kin}", kin)
+		grid.add_child(_card(p, tag, color, hand, quote))
 	if c["players"].is_empty():
 		grid.add_child(m._label("올해는 신입생이 없습니다.", 16, m.MUTED))
 
@@ -262,6 +258,6 @@ func _set_quote(card: Control, text: String) -> void:
 	(card.find_child("Quote", true, false) as Label).text = text
 
 
-## A line in quotes, picked by name so the same player always says the same.
-func _quote(name: String, lines: Array) -> String:
-	return "“%s”" % lines[absi(hash(name)) % lines.size()]
+## A dialogue slot in quotes, picked by name so the same player always says the same.
+func _quote(name: String, slot: String) -> String:
+	return "“%s”" % m.say(slot, name)

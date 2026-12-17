@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .calendar import CALENDAR
+from .dialogue import say
 from .constitution import Constitution, roll_constitution
 from .hooks import Event, LegendSeed, freshman_target
 from .legends import LAST_WRITTEN_OFFSET, LEGEND_SEEDS, PER_CLASS, generated_seeds
@@ -477,10 +478,10 @@ class MapScouting:
             desc = _describe(pr.player)
             if self.rng.random() < self.network / 8:      # good tipsters name the city
                 self._give_clue(pr)
-                text = f"[제보] {pr.city} 쪽 중학교에 굉장한 {desc}가 있다더라"
+                text = say("scout.rumor.city", city=pr.city, desc=desc)
             else:
                 pr.stage = "rumor"
-                text = f"[소문] {pr.region} 중학 대회에 굉장한 {desc}가 있다더라"
+                text = say("scout.rumor.region", region=pr.region, desc=desc)
             self.rumors.append({"prospect": pr.id, "text": text, "region": pr.region,
                                 "city": pr.city if pr.stage == "clue" else None})
             out.append(Event("scout_rumor", text, uid, None, {"region": pr.region}))
@@ -502,7 +503,7 @@ class MapScouting:
             if pr.legend_id and pr.stage == "rumor":
                 self._give_clue(pr)
                 names = ", ".join(self._school(m).name for m in pr.candidates)
-                out.append(Event("scout_clue", f"[단서] {t.name}에서 들은 이야기: {_describe(pr.player)}는 {names} 중 한 곳",
+                out.append(Event("scout_clue", say("scout.clue", tournament=t.name, desc=_describe(pr.player), schools=names),
                                  uid, None, {"schools": pr.candidates}))
             if pr.school_id in t.schools:
                 out += self._look(pr, TOURNAMENT_LOOK, uid, t.name)
@@ -513,8 +514,8 @@ class MapScouting:
         pr.looks += amount
         pr.stage = "confirmed" if pr.looks >= CONFIRM_LOOKS else "observed"
         if pr.stage == "confirmed" and before != "confirmed" and (pr.legend_id or pr.player.overall() >= 35):
-            return [Event("scout_confirmed", f"[확인] {where}: {self._school(pr.school_id).name} "
-                                             f"{pr.player.name} ({_describe(pr.player)})", uid, pr.id)]
+            return [Event("scout_confirmed", say("scout.confirmed", where=where, school=self._school(pr.school_id).name,
+                                              player=pr.player.name, desc=_describe(pr.player)), uid, pr.id)]
         return []
 
     # ------------------------------------------------------------ commits
@@ -567,11 +568,11 @@ class MapScouting:
                     self.obligations[pr.id] = Obligation(pr.id, pr.player.name, list(pr.offer))
                     if "starter" in pr.offer:
                         team.promised = tuple(team.promised) + (pr.id,)
-                self.news.append(Event("scout_commit", f"[영입] {pr.player.name}, {team.name} 입학 확정",
+                self.news.append(Event("scout_commit", say("scout.commit.ours", player=pr.player.name, school=team.name),
                                        team.id, pr.id))
             elif known or (self.config.mark_legends and pr.legend_id):
-                lost = " (우리 제안 거절)" if pr.offer is not None else ""
-                self.news.append(Event("scout_commit", f"[진학] {pr.player.name} → {team.name}{lost}",
+                slot = "scout.commit.other_refused" if pr.offer is not None else "scout.commit.other"
+                self.news.append(Event("scout_commit", say(slot, player=pr.player.name, school=team.name),
                                        w.user_team_id, pr.id))
         return out
 
@@ -590,7 +591,7 @@ class MapScouting:
         out = []
         if getattr(self, "away", False) and user_games:
             # Middle-school tournaments are on weekends, like our games.
-            out.append(Event("manager_away", "감독 부재: 이번 주 경기는 수석코치가 지침대로 지휘했다", team.id))
+            out.append(Event("manager_away", say("news.manager_away"), team.id))
         self.away = False
         for o in self.obligations.values():
             p = by_id.get(o.player_id)
@@ -607,8 +608,7 @@ class MapScouting:
                     o.misses = 0
                     o.broken += 1
                     p.morale = max(0.0, p.morale - 25)
-                    text = (f"약속 위반: {p.name} 주전 보장을 지키지 않아 사기 급락" if o.broken == 1 else
-                            f"{p.name} 측이 약속 위반으로 전학을 요구")
+                    text = say("news.promise_broken.1" if o.broken == 1 else "news.promise_broken.2", player=p.name)
                     out.append(Event("promise_broken", text, team.id, p.id, {"broken": o.broken}))
         return out
 

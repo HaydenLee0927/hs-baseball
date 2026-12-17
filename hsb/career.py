@@ -22,6 +22,7 @@ import random
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .dialogue import say
 from .hooks import Event
 from .policies import AdaptiveCoach, AutoCoach
 
@@ -157,8 +158,7 @@ class Career:
         support = getattr(ev, "support", {}).get("school", 100)
         if support <= WARN_SCHOOL_SUPPORT and self.warned_year != w.year and not self.offers:
             self.warned_year = w.year
-            return [Event("career_warning", "교장실 호출: \"한 번만 더 일이 생기면 저도 감독님을 지킬 수 "
-                          "없습니다.\" (학교 지지도 위험)", w.user_team_id, None,
+            return [Event("career_warning", say("career.warning"), w.user_team_id, None,
                           {"title": "해임 경고", "support": round(support)})]
         return []
 
@@ -200,8 +200,8 @@ class Career:
         if not last:
             r["verdict"] = "continue"
             left = self.contract_end - w.year
-            line = (f"올해 근무평가 {r['score']}점 ({detail}). 계약 {left}년 남음."
-                    + (f" 이대로면 재계약은 어렵다 (기준 {RENEW_SCORE}점)." if avg < RENEW_SCORE else ""))
+            line = (say("career.review.continue", score=r["score"], detail=detail, left=left)
+                    + (" " + say("career.review.continue_warn", standard=RENEW_SCORE) if avg < RENEW_SCORE else ""))
             self.reviews.append(r)
             return [Event("contract_review", line, w.user_team_id, None, {**data, "verdict": "continue"})]
         if avg >= RENEW_SCORE:
@@ -209,13 +209,13 @@ class Career:
             self.contract_years = 3 if avg >= 80 else 2 if avg >= 70 else 1
             self.contract_start = w.year + 1
             self.reviews.append(r)
-            return [Event("contract_review", f"재계약 성공. 계약 기간 평균 {round(avg)}점 ({detail}). "
-                          f"새 계약 {self.contract_years}년.", w.user_team_id, None,
+            return [Event("contract_review", say("career.review.renewed", avg=round(avg), detail=detail,
+                                                       years=self.contract_years), w.user_team_id, None,
                           {**data, "verdict": "renewed", "years": self.contract_years})]
         r["verdict"] = "not_renewed"
         self.reviews.append(r)
-        out = [Event("contract_review", f"재계약 불가. 계약 기간 평균 {round(avg)}점, 기준 {RENEW_SCORE}점 "
-                     f"({detail}).", w.user_team_id, None, {**data, "verdict": "not_renewed"})]
+        out = [Event("contract_review", say("career.review.not_renewed", avg=round(avg), standard=RENEW_SCORE,
+                                                      detail=detail), w.user_team_id, None, {**data, "verdict": "not_renewed"})]
         return out + self._let_go(engine, "not_renewed", "재계약 불가", scandal=False)
 
     # ------------------------------------------------------------ leaving, offers, moving
@@ -226,8 +226,8 @@ class Career:
         self.offers = self.make_offers(engine)
         self.offer_week = w.abs_week
         names = ", ".join(o["school"] for o in self.offers)
-        return [Event("career_offers", f"감독 자리를 제안한 학교: {names}. 다음 주까지 정하지 않으면 "
-                      f"{self.offers[0]['school']}로 간다.", w.user_team_id, None,
+        return [Event("career_offers", say("career.offers", schools=names, first=self.offers[0]["school"]),
+                      w.user_team_id, None,
                       {"title": "새 학교 제안", "offers": len(self.offers)})]
 
     def standing(self, engine: "Engine") -> float:
@@ -268,9 +268,10 @@ class Career:
         self.offers = []
         self.start(engine, offer["contract_years"])
         w = engine.world
-        note = "(결정을 미뤄 첫 제안으로) " if defaulted else ""
-        return [Event("career_move", f"{note}{w.user_team.name} 감독으로 부임했다. 계약 {self.contract_years}년, "
-                      f"학교의 기대: {offer['expectation']}.", w.user_team_id, None,
+        note = say("career.move.defaulted") + " " if defaulted else ""
+        return [Event("career_move", say("career.move", note=note, school=w.user_team.name,
+                                             years=self.contract_years, expectation=offer["expectation"]),
+                      w.user_team_id, None,
                       {"title": "새 학교 부임", "school": w.user_team.name, "years": self.contract_years})]
 
     def retire(self, engine: "Engine") -> list[Event]:
@@ -279,7 +280,7 @@ class Career:
             self.stint.to_year, self.stint.left = engine.world.year, "retired"
         self.offers = []
         self.retired = True
-        return [Event("career_retired", "감독 생활을 마무리했다.", engine.world.user_team_id, None,
+        return [Event("career_retired", say("career.retired"), engine.world.user_team_id, None,
                       {"title": "은퇴"})]
 
     # ------------------------------------------------------------ records, view

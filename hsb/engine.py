@@ -29,6 +29,7 @@ from .career import Career
 from .coaches import CoachingStaff
 from .calendar import CALENDAR, TOURNAMENTS, WEEKS_PER_YEAR, WeekSpec, is_quiet
 from .competitions import KnockoutResult, Standings, round_robin_rounds, run_knockout
+from .dialogue import say
 from .draft import go_to_college, run_draft
 from .game import GamePlan, GameResult, play_game
 from .hooks import AlumniReturn, Event, Hooks
@@ -543,7 +544,7 @@ class Engine:
         })
         if res.champion.is_user:
             self.career.note_title(f"{self.world.year} {res.name}")
-        report.events.append(Event("tournament", f"{res.name} 우승: {res.champion.name}",
+        report.events.append(Event("tournament", say("news.tournament_champion", tournament=res.name, school=res.champion.name),
                                    res.champion.id))
 
     # ------------------------------------------------------------ calendar events
@@ -569,8 +570,8 @@ class Engine:
                 g.draft_round, g.draft_pick, g.college = rnd, pick, c.college
             if g is not None and g.school_id == w.user_team_id:
                 kind = "얼리 드래프트" if c.early else "대졸"
-                report.events.append(Event("draft_alumni", f"[{kind}] 우리 학교 출신 {c.name}({c.college}), "
-                                           f"신인 드래프트 {rnd}라운드 지명 (전체 {pick}순위)",
+                report.events.append(Event("draft_alumni", say("news.draft_alumni", player=c.name, kind=kind,
+                                                                     college=c.college, round=rnd, pick=pick),
                                            w.user_team_id, pid, {"round": rnd, "pick": pick}))
         picks = {pid: v for pid, v in picks.items() if pid not in college}
         w.draft_results.update(picks)
@@ -582,7 +583,7 @@ class Engine:
         for pid, (rnd, pick) in sorted(picks.items(), key=lambda kv: kv[1][1]):
             if pid in user_ids:
                 p = self.world.player(pid)
-                report.events.append(Event("draft", f"{p.name} 신인 드래프트 {rnd}라운드 지명 (전체 {pick}순위)",
+                report.events.append(Event("draft", say("news.draft", player=p.name, round=rnd, pick=pick),
                                            self.world.user_team_id, pid, {"round": rnd, "pick": pick}))
 
     def _recruit(self, report: WeekReport) -> None:
@@ -595,10 +596,11 @@ class Engine:
                 if p.origin not in ("random", "scouted"):     # scouting reports its own
                     kind = {"legend": "legend_arrival", "sibling": "alumni_return",
                             "son": "alumni_return"}.get(p.origin, p.origin)
-                    report.events.append(Event(kind, f"{w.team(team_id).name}: {p.name} 입학 예정 ({p.origin})",
+                    report.events.append(Event(kind, say("news.alumni_arrival", school=w.team(team_id).name, player=p.name,
+                                                  origin=p.origin),
                                                team_id, p.id))
         n = len(w.incoming.get(w.user_team_id, []))
-        report.events.append(Event("recruit", f"신입생 {n}명 입학 확정 (3월 입학)", w.user_team_id))
+        report.events.append(Event("recruit", say("news.recruit", n=n), w.user_team_id))
         scout = self.hooks.scouting
         if hasattr(scout, "after_commit"):
             report.events += scout.news
@@ -620,7 +622,7 @@ class Engine:
                     draft_round=rnd, draft_pick=pick))
                 self.user_plan.pop(p.id, None)
             if team.is_user:
-                report.events.append(Event("graduation", f"3학년 {len(leaving)}명 졸업", team.id))
+                report.events.append(Event("graduation", say("news.graduation", n=len(leaving)), team.id))
 
     def _roll_over(self, report: WeekReport) -> None:
         """End of school year: reputation, pro seasons, grades up, freshmen in."""
