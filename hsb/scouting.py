@@ -35,7 +35,7 @@ from .calendar import CALENDAR
 from .dialogue import say
 from .constitution import Constitution, roll_constitution
 from .hooks import Event, LegendSeed, freshman_target
-from .legends import LAST_WRITTEN_OFFSET, LEGEND_SEEDS, PER_CLASS, generated_seeds
+from .legends import LEGEND_SEEDS, PER_CLASS, generated_seeds
 from .player import POSITIONS, Player, generate_player
 
 if TYPE_CHECKING:
@@ -263,13 +263,13 @@ class MapScouting:
             self.legend_school[s.legend_id] = rng.choice(pool).id
 
     def _add_generated_legends(self, engine: "Engine", enroll_year: int) -> None:
-        """Past the hand-written list, top each class up to three legends,
-        one elite, from legends.generated_seeds. Their schools come from a
+        """Top each class up to three legends, one elite, from
+        legends.generated_seeds (after the homage legends arriving that year). Their schools come from a
         world-seeded RNG of their own, so reloads cannot move them."""
         if not getattr(self, "default_seeds", True):
             return
         offset = enroll_year - (engine.world.start_year + 1)
-        if offset <= LAST_WRITTEN_OFFSET:
+        if offset < 0:
             return
         have = {s.legend_id for s in self.seeds}
         arriving = [s for s in self.seeds if self.arrival.get(s.legend_id) == enroll_year]

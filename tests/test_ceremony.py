@@ -3,7 +3,7 @@ from hsb.bridge import Session, week_reply
 
 
 def test_year_end_ceremonies():
-    s = Session("", seed=11)         # seed 11: ours drafted, a sibling arrives in year two (special events on)
+    s = Session("", seed=16)         # seed 16: ours drafted, a sibling arrives in year two (special events on)
     seen, drafted, relatives = [], 0, 0
     for _ in range(52 * 2):
         c = week_reply(s, s.engine.advance_week())["ceremony"]

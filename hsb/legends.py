@@ -1,8 +1,10 @@
 """Legend seeds: "this world's superstars", the same in every save.
 
-The list lives in data/legends.json, one line per legend. Names are fully
-original (no real-player parodies). Identity, values, arm slot and the growth
-constitution are fixed; the exact middle school and enrollment year inside
+Most legends are RNG-generated per class (generated_seeds) with a high
+average ceiling, so they never run out. A handful of hand-written ones in
+data/legends.json are homages to real KBO players: original names, but stat
+profile, form and growth constitution modelled on the player. Fixed: identity,
+values, arm slot, constitution; the middle school and enrollment year inside
 the window change from save to save (scouting.MapScouting).
 
 About three legends enroll per class nationwide, one of them elite, as in the
@@ -34,8 +36,6 @@ def load_seeds(path: str | Path = DATA_PATH) -> list[LegendSeed]:
 
 LEGEND_SEEDS = load_seeds()
 
-# Last class offset the hand-written list fills; later classes are generated.
-LAST_WRITTEN_OFFSET = max(s.first_year_offset for s in LEGEND_SEEDS)
 PER_CLASS = 3
 
 # Given names for generated legends: rarer than player.GIVEN, so a legend
@@ -52,8 +52,8 @@ _WRITTEN_NAMES = {s.name for s in LEGEND_SEEDS}
 
 
 def generated_seeds(offset: int) -> list[LegendSeed]:
-    """Legends for a class past the hand-written list: one elite, then two
-    more. They depend on the class offset only, not on the save, so like the
+    """Generated legends for a class: one elite, then two more (scouting
+    trims them to fit around the homage legends who arrive that year). They depend on the class offset only, not on the save, so like the
     hand-written ones they are the same superstars in every save."""
     rng = random.Random(f"legend-gen:{offset}")
     out: list[LegendSeed] = []
@@ -67,8 +67,10 @@ def generated_seeds(offset: int) -> list[LegendSeed]:
                else rng.choices(list(POSITION_WEIGHTS), weights=list(POSITION_WEIGHTS.values()))[0])
         throws = "L" if rng.random() < (LEFTY_PITCHER_SHARE if pos == "P" else 0.15 if pos in ("LF", "RF") else 0.0) else "R"
         bats = "L" if throws == "L" or rng.random() < 0.35 else "R"
-        con: dict[str, float | str] = {"potential": round(rng.uniform(0.96, 0.99) if elite
-                                                          else rng.uniform(0.91, 0.95), 2)}
+        # Mean well above a normal prospect's; the spread keeps legends uneven.
+        con: dict[str, float | str] = {"potential": round(
+            min(0.99, max(0.93, rng.gauss(0.965, 0.015))) if elite
+            else min(0.96, max(0.8, rng.gauss(0.91, 0.03))), 2)}
         if pos == "P":
             con.update(rng.choice([
                 {"height_final_cm": round(rng.uniform(186, 193)), "frame": 0.9},     # power arm

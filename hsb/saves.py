@@ -26,7 +26,7 @@ from typing import Callable
 
 from .engine import Engine
 
-SAVE_VERSION = 8
+SAVE_VERSION = 9
 SUFFIX = ".hsbsave"
 
 
@@ -91,10 +91,27 @@ def _v7_ai_coaches(engine: Engine) -> Engine:
     return engine
 
 
+def _v8_rng_legends(engine: Engine) -> Engine:
+    """v9 replaced the hand-written legends with generated ones plus KBO homages:
+    legends who have not enrolled yet are dropped, and the top-up in
+    MapScouting adds the new ones from the next class on."""
+    sc = engine.hooks.scouting
+    if not hasattr(sc, "arrival") or not getattr(sc, "default_seeds", False):
+        return engine
+    last = max([p.enroll_year for p in sc.prospects] or [engine.world.year + 1])
+    gone = {i for i, y in sc.arrival.items() if y > last}
+    sc.seeds = [s for s in sc.seeds if s.legend_id not in gone]
+    for i in gone:
+        sc.arrival.pop(i, None)
+        sc.legend_school.pop(i, None)
+    return engine
+
+
 # version -> function upgrading the unpickled engine to version + 1
 MIGRATIONS: dict[int, Callable[[Engine], Engine]] = {1: _v1_map_scouting, 2: _v2_season_events,
                                                      3: _v3_transfer_market, 4: _v4_national_draft,
-                                                     5: _v5_career, 6: _v6_coaches_rivals, 7: _v7_ai_coaches}
+                                                     5: _v5_career, 6: _v6_coaches_rivals, 7: _v7_ai_coaches,
+                                                     8: _v8_rng_legends}
 
 _SLOT_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 

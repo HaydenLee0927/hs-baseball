@@ -21,8 +21,9 @@ def test_about_three_legends_per_class_one_elite():
         sc = _engine(seed).hooks.scouting
         per_class = Counter(sc.arrival.values())
         elites = Counter(sc.arrival[s.legend_id] for s in sc.seeds if s.elite)
-        assert set(per_class.values()) == {3}
-        assert set(elites.values()) == {1}
+        first = min(per_class)
+        assert per_class[first] == 3 and elites[first] == 1      # later classes are topped up as they are made
+        assert max(per_class.values()) <= 3 and max(elites.values()) == 1
 
 
 def test_legend_placement_ignores_engine_luck():
@@ -195,52 +196,47 @@ def test_v1_save_migrates_to_map_scouting(tmp_path):
     eng.advance_week()
 
 
-def test_legends_last_a_long_career():
+def test_homage_legends_are_original_and_valid():
     from hsb.legends import LEGEND_SEEDS
     from hsb.player import ARM_SLOTS, POSITIONS
-    assert len({s.legend_id for s in LEGEND_SEEDS}) == len(LEGEND_SEEDS)
-    assert len({s.name for s in LEGEND_SEEDS}) == len(LEGEND_SEEDS)
+    assert 5 <= len(LEGEND_SEEDS) <= 20
+    assert len({s.legend_id for s in LEGEND_SEEDS}) == len({s.name for s in LEGEND_SEEDS}) == len(LEGEND_SEEDS)
     assert all(s.position in POSITIONS and s.arm_slot in (None, *ARM_SLOTS) for s in LEGEND_SEEDS)
     sc = _engine(1).hooks.scouting
-    assert len(set(sc.arrival.values())) >= 20
+    assert len(set(sc.arrival.values())) >= 8        # homages spread over many classes
 
 
-def test_old_save_gets_the_newer_legends():
+def test_legends_never_run_out_and_every_class_has_three_one_elite():
     from hsb.legends import LEGEND_SEEDS
-    eng = _engine(2)
-    sc = eng.hooks.scouting
-    old = {s.legend_id for s in LEGEND_SEEDS[:15]}
-    before = {k: v for k, v in sc.arrival.items() if k in old}
-    # What a save from the 15-legend list looked like.
-    sc.seeds = [s for s in sc.seeds if s.legend_id in old]
-    sc.arrival = dict(before)
-    sc.legend_school = {k: v for k, v in sc.legend_school.items() if k in old}
-    del sc.default_seeds
-    sc._make_class(eng, eng.world.year + 3)
-    assert len(sc.seeds) == len(LEGEND_SEEDS)
-    assert {k: sc.arrival[k] for k in old} == before
-    new_years = [sc.arrival[s.legend_id] for s in sc.seeds if s.legend_id not in old]
-    assert min(new_years) > max(before.values())
-    assert set(Counter(new_years).values()) == {3}
-
-
-def test_legends_keep_coming_after_the_written_list():
-    from hsb.legends import LAST_WRITTEN_OFFSET
     eng = _engine(2)
     sc = eng.hooks.scouting
     first = eng.world.start_year + 1
     names = {}
-    for offset in range(LAST_WRITTEN_OFFSET + 1, LAST_WRITTEN_OFFSET + 31):
+    for offset in range(0, 41):
         sc._make_class(eng, first + offset)
         legends = [p for p in sc.prospects if p.legend_id]
         assert len(legends) == 3 and sum(p.elite for p in legends) == 1
         names[offset] = sorted(p.player.name for p in legends)
+    ids = {s.legend_id for s in sc.seeds}
+    assert {s.legend_id for s in LEGEND_SEEDS} <= ids and sum(i.startswith("G") for i in ids) > 60
+    assert not any(i.startswith("L") for i in ids)
     # Same superstars in another save; schools still differ per world seed.
     other = _engine(3)
-    sc3 = other.hooks.scouting
-    sc3._make_class(other, first + LAST_WRITTEN_OFFSET + 5)
-    assert sorted(p.player.name for p in sc3.prospects if p.legend_id) == names[LAST_WRITTEN_OFFSET + 5]
+    other.hooks.scouting._make_class(other, first + 25)
+    assert sorted(p.player.name for p in other.hooks.scouting.prospects if p.legend_id) == names[25]
     # Making the same class again (a reload) adds nobody.
     n = len(sc.seeds)
-    sc._make_class(eng, first + LAST_WRITTEN_OFFSET + 30)
+    sc._make_class(eng, first + 30)
     assert len(sc.seeds) == n
+
+
+def test_old_save_drops_unenrolled_old_legends():
+    from hsb import saves
+    from hsb.hooks import LegendSeed
+    eng = _engine(6)
+    sc = eng.hooks.scouting
+    sc.seeds.append(LegendSeed("L099", "옛레전드", "P", "R", "R", "경인권", 5))
+    sc.arrival["L099"] = eng.world.year + 6
+    sc.legend_school["L099"] = sc.schools[0].id
+    saves._v8_rng_legends(eng)
+    assert "L099" not in sc.arrival and all(s.legend_id != "L099" for s in sc.seeds)
