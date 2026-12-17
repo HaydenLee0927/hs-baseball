@@ -287,7 +287,7 @@ func _build_ui() -> void:
 	hb.add_child(wk)
 	week_label = _label("", 19, Color.WHITE, title_font)
 	week_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS   # long phase names must not push the header wider
-	week_label.custom_minimum_size.x = 250
+	week_label.custom_minimum_size.x = 290
 	wk.add_child(week_label)
 	var adv := _button("한 주 진행  ▶", HI, INK, _on_advance)
 	adv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
