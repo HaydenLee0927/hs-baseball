@@ -54,6 +54,7 @@ var tabs: TabContainer
 var log_text: RichTextLabel
 var detail_portrait: Portrait
 var roster_view: Control
+var home_view
 var season_view
 var scout_view
 var transfer_view
@@ -276,7 +277,7 @@ func _build_ui() -> void:
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 6)
 	titles.add_child(nav)
-	for v in [["roster", "선수단"], ["season", "시즌"], ["scout", "스카우트"], ["transfer", "전학"]]:
+	for v in [["home", "홈"], ["roster", "선수단"], ["season", "시즌"], ["scout", "스카우트"], ["transfer", "전학"]]:
 		var b := _toggle(v[1], _set_view.bind(v[0]), true)
 		nav.add_child(b)
 		view_buttons[v[0]] = b
@@ -285,6 +286,8 @@ func _build_ui() -> void:
 	wk.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(wk)
 	week_label = _label("", 19, Color.WHITE, title_font)
+	week_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS   # long phase names must not push the header wider
+	week_label.custom_minimum_size.x = 250
 	wk.add_child(week_label)
 	var adv := _button("한 주 진행  ▶", HI, INK, _on_advance)
 	adv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -340,7 +343,11 @@ func _build_ui() -> void:
 	var views := VBoxContainer.new()
 	margin.add_child(views)
 	roster_view = body
+	roster_view.hide()
 	views.add_child(body)
+	home_view = preload("res://home_view.gd").new()
+	home_view.build(self)
+	views.add_child(home_view)
 	season_view = preload("res://season_view.gd").new()
 	season_view.build(self)
 	season_view.hide()
@@ -555,9 +562,11 @@ func _render() -> void:
 		group_buttons[g].button_pressed = (g == group)
 	all_auto_button.button_pressed = state["roster"].all(func(p): return p["auto"])
 	for v in view_buttons:
-		view_buttons[v].button_pressed = {"roster": roster_view, "season": season_view, "scout": scout_view,
+		view_buttons[v].button_pressed = {"home": home_view, "roster": roster_view, "season": season_view, "scout": scout_view,
 			"transfer": transfer_view}[v].visible
 	_render_timeline()
+	if home_view.visible:
+		home_view.refresh()
 	if season_view.visible:
 		season_view.refresh()
 	if scout_view.visible:
@@ -837,6 +846,7 @@ func _bar_row(label: String, v: float, lo: float, hi: float, delta := 0.0, shown
 
 # ---------------------------------------------------------------- input
 func _set_view(v: String) -> void:
+	home_view.visible = v == "home"
 	roster_view.visible = v == "roster"
 	season_view.visible = v == "season"
 	scout_view.visible = v == "scout"
@@ -915,6 +925,8 @@ func _on_advance() -> void:
 		reply = _advance()
 	busy = false
 	_show_week(reply)
+	if not reply.is_empty():
+		_set_view("home")
 
 
 ## Skip from the season calendar (프로스피식): advance week by week without
@@ -940,6 +952,7 @@ func _skip_to(target: int) -> void:
 			break
 	busy = false
 	_log("[color=#1f6f8b][b]▶▶ %d주 진행[/b][/color]" % n)
+	_set_view("home")
 	if int(state["week"]) < target and not reply.is_empty():
 		_show_week(reply)
 
@@ -1026,6 +1039,7 @@ func _apply_week(reply: Dictionary, before: Dictionary) -> Dictionary:
 		if parts.size() and lines.size() < 4:
 			lines.append("[b]%s[/b] %s" % [p["name"], ", ".join(parts)])
 	_log("[b][color=#b8693a]%s[/color][/b]" % label)
+	home_view.news = reply["games"] + reply["news"]
 	for g in reply["games"]:
 		_log("[color=#1f5c3a][b]경기[/b][/color]  " + g)
 	var kinds := {}
@@ -1053,7 +1067,8 @@ func _on_new_state(new_state: Dictionary, message: String) -> void:
 	last_deltas = {}
 	selected_id = ""
 	on_events(_call({"cmd": "events"}))
-	_render()
+	home_view.news = []
+	_set_view("home")
 	_log("[b][color=#1f5c3a]%s[/color][/b]" % message)
 
 
@@ -1241,6 +1256,8 @@ func _run_automation() -> void:
 		return
 	if not args.has("popup"):
 		result_popup.close()
+	# Old screenshot commands expect the roster; --view=home shows the home screen.
+	_set_view("home" if args.get("view", "") == "home" else "roster")
 	if args.get("view", "") == "season":
 		_set_view("season")
 	if args.get("view", "") == "scout":   # --scoutweeks=N: scout automatically for N weeks first
