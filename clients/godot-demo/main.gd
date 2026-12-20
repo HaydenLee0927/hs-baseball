@@ -138,6 +138,15 @@ func _start_bridge() -> bool:
 	var setup := "import sys; sys.path.insert(0, r'%s'); " % root
 	var probe := setup + "assert sys.version_info >= (3, 11), 'Python 3.11+ needed, found ' + sys.version.split()[0]; import hsb.bridge"
 	var tried := []
+	# Packaged build: the frozen engine sits next to the game exe (tools/build_windows.py).
+	var packaged := OS.get_executable_path().get_base_dir().path_join("engine/hsb_engine.exe")
+	if OS.get_name() == "Windows" and FileAccess.file_exists(packaged):
+		var proc := OS.execute_with_pipe(packaged, ["--saves-dir", OS.get_user_data_dir().path_join("saves")])
+		if not proc.is_empty():
+			_io = proc["stdio"]
+			_pid = proc["pid"]
+			return true
+		tried.append("%s → 실행 실패" % packaged)
 	for c in _python_candidates():
 		var out := []
 		var code := OS.execute(c[0], c[1] + ["-c", probe], out, true)

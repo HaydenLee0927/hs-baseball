@@ -8,3 +8,5 @@ saves/
 # Broadcast footage used only as a local motion reference (do not publish)
 art-src/reference/**/*.mp4
 art-src/**/compare_*.gif
+build/
+dist/
