@@ -53,7 +53,7 @@ START = {
     "rep_rank": 0.92,           # which school of the world is yours (0 strongest, 1 weakest)
     "roster_quality": 0.15,     # who is on the team
     "reputation": 0.12,         # what the name pulls in at recruiting
-    "goal": {"kind": "wins", "target": 2, "text": "전반기 주말리그 2승"},
+    "goal": {"kind": "wins", "target": 1, "text": "전반기 주말리그 1승"},
     # The words (meeting, appointment, squad intros) are in data/dialogue.json, slots intro.*
     # (speaker and text); edit them there or through the dialogue document (hsb/dialogue.py).
 }
