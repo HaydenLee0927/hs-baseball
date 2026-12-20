@@ -26,7 +26,7 @@ from typing import Callable
 
 from .engine import Engine
 
-SAVE_VERSION = 10
+SAVE_VERSION = 11
 SUFFIX = ".hsbsave"
 
 
@@ -123,11 +123,23 @@ def _v9_real_bodies(engine: Engine) -> Engine:
     return engine
 
 
+def _v10_sub_positions(engine: Engine) -> Engine:
+    """v11 gave fielders 부포지션 with their own fielding ratings (Player.sub_fielding)."""
+    from .player import roll_sub_positions
+    w = engine.world
+    players = [p for t in w.teams for p in t.roster] + [p for ps in w.incoming.values() for p in ps]
+    players += [pr.player for pr in getattr(engine.hooks.scouting, "prospects", [])]
+    for p in players:
+        p.sub_fielding = {}
+        roll_sub_positions(p)
+    return engine
+
+
 # version -> function upgrading the unpickled engine to version + 1
 MIGRATIONS: dict[int, Callable[[Engine], Engine]] = {1: _v1_map_scouting, 2: _v2_season_events,
                                                      3: _v3_transfer_market, 4: _v4_national_draft,
                                                      5: _v5_career, 6: _v6_coaches_rivals, 7: _v7_ai_coaches,
-                                                     8: _v8_rng_legends, 9: _v9_real_bodies}
+                                                     8: _v8_rng_legends, 9: _v9_real_bodies, 10: _v10_sub_positions}
 
 _SLOT_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 

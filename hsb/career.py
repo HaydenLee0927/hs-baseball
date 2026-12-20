@@ -44,15 +44,23 @@ RESULTS_PER_PERF = 60       # points per 1.0 of season_perf above or below it
 EXPECT_SCALE = 0.85
 
 
+# School tiers by reputation. Reputation follows national rank (world.reputation_at),
+# so these cut the 102 schools like the real country: ~5 national powers
+# (덕수고-like), ~15 regional powers, ~40 mid-table schools, ~42 weak ones.
+TIER_NATIONAL, TIER_REGIONAL, TIER_MID = 0.80, 0.65, 0.38
+
+
 def contract_years_for(reputation: float) -> int:
     """Strong schools give short contracts, weak ones are patient."""
-    return 1 if reputation >= 0.6 else 2 if reputation >= 0.4 else 3
+    return 1 if reputation >= TIER_REGIONAL else 2 if reputation >= TIER_MID else 3
 
 
 def expectation_text(reputation: float) -> str:
-    if reputation >= 0.6:
+    if reputation >= TIER_NATIONAL:
+        return "전국대회 우승"
+    if reputation >= TIER_REGIONAL:
         return "전국대회 4강, 주말리그 조 1위"
-    if reputation >= 0.4:
+    if reputation >= TIER_MID:
         return "전국대회 본선에서 이기기, 주말리그 상위권"
     if reputation >= 0.2:
         return "주말리그 5할 승률"
@@ -60,7 +68,8 @@ def expectation_text(reputation: float) -> str:
 
 
 def situation_name(reputation: float) -> str:
-    return "지역 강호" if reputation >= 0.6 else "중위권 학교" if reputation >= 0.4 else "약체 학교"
+    return ("전국 명문" if reputation >= TIER_NATIONAL else "지역 강호" if reputation >= TIER_REGIONAL
+            else "중위권 학교" if reputation >= TIER_MID else "약체 학교")
 
 
 def expectation(engine: "Engine", team: "Team") -> float:

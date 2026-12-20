@@ -464,6 +464,7 @@ class Engine:
             # the game from the guidelines; the live screen only watches.
             user = home if home.is_user else away
             obs, plans[user.id] = self.coaching.away_game(self, watcher)
+        where = {**home.slots(home.lineup()), **away.slots(away.lineup())}   # for fielding experience
         g = play_game(home, away, self.rng, day=day, allow_tie=allow_tie,
                       home_approach=approach(home, away), away_approach=approach(away, home),
                       observer=obs, plans=plans)
@@ -474,7 +475,7 @@ class Engine:
         for lines in g.batting.values():
             for bl in lines:
                 if bl.player_id in players:
-                    game_experience(players[bl.player_id], self.rng, pa=bl.pa)
+                    game_experience(players[bl.player_id], self.rng, pa=bl.pa, pos=where.get(bl.player_id))
         if hasattr(ai, "note_game") and user_game:
             ai.note_game(self, g)
         self.results.append(g)

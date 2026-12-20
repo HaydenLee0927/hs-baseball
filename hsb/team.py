@@ -38,10 +38,11 @@ def draw_coach(team_id: str, year: int, reputation: float) -> tuple[float, float
     return tuple(min(0.95, max(0.05, rng.gauss(q, 0.15))) for _ in range(2))  # type: ignore[return-value]
 
 
+AUTO_GLOVE_WEIGHT = 0.3   # how much a spot's glove counts against the bat when the coach fills it
+
 FIELD_POSITIONS = ("C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH")
 # Order in which unmatched players fill the hard positions first, DH last.
 _HARD_FIRST = ("C", "SS", "CF", "2B", "3B", "RF", "LF", "1B", "DH")
-OFF_POSITION_GLOVE = 0.85   # fielding multiplier away from a player's own position
 
 
 @dataclass
@@ -82,11 +83,28 @@ class Team:
         return [p for p in self.roster if p.available]
 
     def auto_lineup(self) -> list[Player]:
-        """Best nine healthy hitters. Pitchers fill in if short."""
+        """Nine healthy hitters, a glove for every spot: the hard positions first,
+        each to the best mix of bat and glove there (부포지션 count), then the
+        best bat left as DH. Pitchers fill in if short."""
         healthy = self.healthy()
+        pool = [p for p in healthy if not p.is_pitcher]
         # Promised starters play first, even over a better senior.
-        hitters = sorted((p for p in healthy if not p.is_pitcher),
-                         key=lambda p: (p.id in self.promised, p.hitting_rating()), reverse=True)[:9]
+        hitters = [p for p in pool if p.id in self.promised][:9]
+        free = [pos for pos in _HARD_FIRST if pos != "DH"]
+        for p in hitters:
+            spot = max(free, key=p.fielding_at)
+            free.remove(spot)
+        bat = {p.id: p.hitting_rating() for p in pool}
+        rest = [p for p in pool if p not in hitters]
+        for pos in free:
+            if not rest or len(hitters) >= 8:
+                break
+            w = AUTO_GLOVE_WEIGHT * POSITION_DEFENSE_WEIGHT.get(pos, 1.0)
+            p = max(rest, key=lambda q: bat[q.id] + w * q.fielding_at(pos))
+            hitters.append(p)
+            rest.remove(p)
+        hitters += sorted(rest, key=lambda q: bat[q.id], reverse=True)[: 9 - len(hitters)]
+        hitters.sort(key=lambda q: bat.get(q.id, 0.0), reverse=True)
         if len(hitters) < 9:
             extra = sorted((p for p in healthy if p.is_pitcher and p not in hitters),
                            key=Player.hitting_rating, reverse=True)
@@ -105,10 +123,21 @@ class Team:
             if p.position in free and p.position != "P" and p.id not in out:
                 out[p.id] = p.position
                 free.remove(p.position)
-        rest = sorted((p for p in players if p.id not in out), key=lambda p: p.fielding, reverse=True)
-        for p, pos in zip(rest, [x for x in _HARD_FIRST if x in free]):
+        # The hard spots first, each to the best glove there (부포지션 count).
+        rest = [p for p in players if p.id not in out]
+        for pos in [x for x in _HARD_FIRST if x in free and x != "DH"]:
+            if not rest:
+                break
+            p = max(rest, key=lambda q: q.fielding_at(pos))
             out[p.id] = pos
+            rest.remove(p)
+        for p in rest:
+            out[p.id] = "DH"
         return out
+
+    def slots(self, lineup: list[Player]) -> dict[str, str]:
+        """Where each of these nine fields: the manager's plan, or the suggestion."""
+        return self.resolve_lineup()[1] if self.lineup_plan else self.suggest_positions(lineup)
 
     def resolve_lineup(self) -> tuple[list[Player], dict[str, str], dict[str, str]]:
         """(nine players in batting order, id -> position, replaced) for the next game.
@@ -148,15 +177,15 @@ class Team:
 
     def defense(self, lineup: list[Player]) -> float:
         """Team defense: fielding averaged with more weight on the hard positions.
-        A player away from his own position (manager's lineup) fields worse."""
-        slots = self.resolve_lineup()[1] if self.lineup_plan else {}
+        Each player fields with his rating at the spot he stands (부포지션 included)."""
+        slots = self.slots(lineup)
         num = den = 0.0
         for p in lineup:
             where = slots.get(p.id, p.position)
             if where == "DH":
                 continue
             w = POSITION_DEFENSE_WEIGHT.get(where, 1.0)
-            glove = p.fielding * (1.0 if where == p.position else OFF_POSITION_GLOVE)
+            glove = p.fielding_at(where)
             num += glove * w
             den += w
         return num / max(1e-9, den)

@@ -36,6 +36,40 @@ LEFTY_BATS_RIGHT_SHARE = 0.001
 
 POSITIONS = ("P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF")
 
+# 부포지션: how close a fielder's glove at another spot can come to his own
+# (natural moves first: SS -> 2B/3B, CF -> corners, C -> 1B). Each 부포지션 has
+# its own rating (프로스피 style) that grows with practice and games there.
+SUB_POSITION_APTITUDE: dict[str, dict[str, float]] = {
+    "SS": {"2B": 0.95, "3B": 0.9, "CF": 0.75},
+    "2B": {"SS": 0.85, "3B": 0.85, "1B": 0.85},
+    "3B": {"1B": 0.9, "SS": 0.8, "2B": 0.8},
+    "1B": {"3B": 0.75, "LF": 0.75, "RF": 0.75},
+    "C": {"1B": 0.85, "3B": 0.75},
+    "CF": {"LF": 0.95, "RF": 0.95, "2B": 0.7},
+    "LF": {"RF": 0.9, "1B": 0.8, "CF": 0.8},
+    "RF": {"LF": 0.9, "1B": 0.8, "CF": 0.8},
+}
+OTHER_APTITUDE = 0.65        # cap share at a spot that is no natural move
+# Never practised there: share of his own glove. Corners are easy to fill in
+# at; catcher and shortstop are not (E-G grade).
+UNTRAINED_GLOVE = {"1B": 0.75, "LF": 0.75, "RF": 0.75, "3B": 0.6, "2B": 0.55, "CF": 0.55,
+                   "SS": 0.4, "C": 0.35}
+SUB_START = 0.85             # a natural 부포지션 starts at this share of the aptitude
+
+
+def roll_sub_positions(p: "Player") -> None:
+    """0-2 부포지션 from the natural moves of his own position. Own RNG (by
+    player id), so it never shifts the world's stream and old saves get the same."""
+    rng = random.Random(f"sub:{p.id}")
+    table = SUB_POSITION_APTITUDE.get(p.position)
+    if not table:
+        return
+    n = rng.choices([0, 1, 2], weights=[30, 50, 20])[0]
+    picks = rng.sample(list(table), min(n, len(table)))
+    p.sub_fielding = {pos: clamp(p.fielding * table[pos] * SUB_START + rng.gauss(0, 3), 5.0, 99.0)
+                      for pos in picks}
+
+
 # Ratings that live on the 1-99 scale (velocity is km/h and handled apart).
 RATINGS = ("stuff", "control", "stamina", "contact", "power", "eye", "speed", "fielding")
 
@@ -81,7 +115,8 @@ class Player:
     power: float = 30.0
     eye: float = 30.0
     speed: float = 40.0
-    fielding: float = 40.0
+    fielding: float = 40.0      # at his own position
+    sub_fielding: dict[str, float] = field(default_factory=dict)   # 부포지션 -> its own fielding
     # condition
     fatigue: float = 0.0        # 0-100
     morale: float = 60.0
@@ -136,6 +171,23 @@ class Player:
 
     def fielding_cap(self) -> float:
         return 40 + 55 * self.con.potential
+
+    def fielding_at(self, pos: str) -> float:
+        """Fielding where he stands: his own position, a 부포지션 (own rating),
+        or anywhere else (barely playable until he practises it)."""
+        if pos == self.position:
+            return self.fielding
+        if pos in self.sub_fielding:
+            return self.sub_fielding[pos]
+        return self.fielding * UNTRAINED_GLOVE.get(pos, 0.5)
+
+    def sub_fielding_cap(self, pos: str) -> float:
+        """A natural move (SS -> 2B) can get close to his own glove; others less."""
+        return self.fielding_cap() * SUB_POSITION_APTITUDE.get(self.position, {}).get(pos, OTHER_APTITUDE)
+
+    def positions(self) -> dict[str, float]:
+        """Every position he can field, own first: position -> fielding."""
+        return {self.position: self.fielding, **self.sub_fielding}
 
     def cap(self, rating: str) -> float:
         return getattr(self, f"{rating}_cap")()
@@ -286,4 +338,5 @@ def generate_player(rng: random.Random, grade: int = 1, position: str | None = N
         p.power *= 0.6
     for r in RATINGS:
         setattr(p, r, clamp(getattr(p, r), 5.0, 99.0))
+    roll_sub_positions(p)
     return p

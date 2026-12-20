@@ -10,7 +10,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
-from .player import ALL_PITCHES, PITCH_POPULARITY, Player, clamp
+from .player import ALL_PITCHES, PITCH_POPULARITY, POSITIONS, Player, clamp
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,9 @@ INTENSITY = {
 
 WEEKS_PER_YEAR = 52
 BASE_GAIN = 2.0
+# Hitters learn more in games (game_experience) than before, so practice gives
+# a little less: regulars end up ahead of the old curve, the bench behind it.
+HITTER_PRACTICE = 0.85
 
 
 @dataclass
@@ -55,12 +58,15 @@ class Assignment:
     focus: str = "rest"
     intensity: str = "normal"
     pitch: str | None = None    # for focus == "pitch": which pitch to work on
+    position: str | None = None  # for focus == "fielding": a 부포지션 to practise (None: his own)
 
     def __post_init__(self) -> None:
         if self.focus not in DRILLS:
             raise ValueError(f"unknown drill {self.focus!r}")
         if self.intensity not in INTENSITY:
             raise ValueError(f"unknown intensity {self.intensity!r}")
+        if self.position is not None and (self.position not in POSITIONS or self.position == "P"):
+            raise ValueError(f"unknown fielding position {self.position!r}")
 
 
 def gain(current: float, cap: float, base: float, rng: random.Random) -> float:
@@ -69,6 +75,12 @@ def gain(current: float, cap: float, base: float, rng: random.Random) -> float:
     if room <= 0:
         return 0.0
     return base * (room / (room + 25)) * rng.uniform(0.6, 1.4)
+
+
+def practise_position(p: Player, pos: str, base: float, rng: random.Random) -> None:
+    """Fielding work at another spot: it becomes (or grows as) a 부포지션."""
+    cur = p.fielding_at(pos)
+    p.sub_fielding[pos] = clamp(cur + gain(cur, p.sub_fielding_cap(pos), base, rng))
 
 
 def weight_limit(p: Player) -> float:
@@ -137,7 +149,7 @@ def train_week(p: Player, a: Assignment, rng: random.Random,
     drill = DRILLS[a.focus]
     gain_mult, fat_mult, _ = INTENSITY[a.intensity]
     efficiency = coach_bonus * days_factor * gain_mult * (1.0 - p.fatigue / 160) * (0.5 + p.con.potential)
-    base = BASE_GAIN * efficiency * drill.pace
+    base = BASE_GAIN * efficiency * drill.pace * (1.0 if p.is_pitcher else HITTER_PRACTICE)
 
     if a.focus == "velocity":
         # km/h, not a 1-99 rating, so it gets its own step size.
@@ -154,6 +166,8 @@ def train_week(p: Player, a: Assignment, rng: random.Random,
         p.stuff = clamp(p.stuff + gain(p.stuff, p.stuff_cap(), base * 0.4, rng))
         p.stamina = clamp(p.stamina + gain(p.stamina, p.stamina_cap(), base * 0.3, rng))
         p.speed = clamp(p.speed - 0.05)
+    elif a.focus == "fielding" and a.position and a.position != p.position:
+        practise_position(p, a.position, base * drill.pace, rng)
     elif drill.rating:
         r = drill.rating
         setattr(p, r, clamp(getattr(p, r) + gain(getattr(p, r), p.cap(r), base, rng)))
@@ -168,23 +182,33 @@ def train_week(p: Player, a: Assignment, rng: random.Random,
     return None
 
 
-# Rating points per out recorded / per plate appearance in real games, before the cap slowdown.
-EXPERIENCE_PER_OUT = 0.04
-EXPERIENCE_PER_PA = 0.08
+# Rating points per out recorded / per plate appearance in real games, before
+# the cap slowdown. Tuned so games are ~25-30% of a regular's yearly growth:
+# who plays grows, the bench grows slower (and players choose schools by it).
+EXPERIENCE_PER_OUT = {"control": 0.09, "stamina": 0.07, "stuff": 0.06}
+EXPERIENCE_PER_PA = {"contact": 0.12, "eye": 0.10, "power": 0.08, "fielding": 0.10}
+# First-years mostly learn in practice: missing games costs them little.
+EXPERIENCE_GRADE = {1: 0.5, 2: 1.0, 3: 1.0}
 
 
-def game_experience(p: Player, rng: random.Random, outs: int = 0, pa: int = 0) -> None:
+def game_experience(p: Player, rng: random.Random, outs: int = 0, pa: int = 0,
+                    pos: str | None = None) -> None:
     """Real games teach what practice can't. This is why giving the No. 2
     starter and the bench weekend-league innings pays off, instead of
-    riding the ace in every game."""
+    riding the ace in every game. `pos`: where he fielded (DH: nowhere)."""
+    g = EXPERIENCE_GRADE.get(p.grade, 1.0)
     if outs:
-        base = EXPERIENCE_PER_OUT * outs
-        p.control = clamp(p.control + gain(p.control, p.control_cap(), base, rng))
-        p.stamina = clamp(p.stamina + gain(p.stamina, p.stamina_cap(), base, rng))
+        for r, k in EXPERIENCE_PER_OUT.items():
+            setattr(p, r, clamp(getattr(p, r) + gain(getattr(p, r), p.cap(r), k * outs * g, rng)))
     if pa:
-        base = EXPERIENCE_PER_PA * pa
-        p.contact = clamp(p.contact + gain(p.contact, p.contact_cap(), base, rng))
-        p.eye = clamp(p.eye + gain(p.eye, p.eye_cap(), base, rng))
+        for r, k in EXPERIENCE_PER_PA.items():
+            if r != "fielding":
+                setattr(p, r, clamp(getattr(p, r) + gain(getattr(p, r), p.cap(r), k * pa * g, rng)))
+            elif pos and pos not in ("DH", "P"):
+                if pos == p.position:
+                    p.fielding = clamp(p.fielding + gain(p.fielding, p.fielding_cap(), k * pa * g, rng))
+                else:
+                    practise_position(p, pos, k * pa * g, rng)
 
 
 def end_of_week(p: Player) -> None:

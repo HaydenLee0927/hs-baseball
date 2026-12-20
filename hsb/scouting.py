@@ -35,6 +35,7 @@ from .calendar import CALENDAR
 from .dialogue import say
 from .constitution import Constitution, roll_constitution
 from .hooks import Event, LegendSeed, freshman_target
+from .career import TIER_MID
 from .legends import LEGEND_SEEDS, PER_CLASS, generated_seeds
 from .player import POSITIONS, Player, generate_player
 
@@ -117,6 +118,8 @@ class Tournament:
     week: int
     schools: list[str]              # middle-school ids that play in it
 
+
+PLAYING_TIME_WEIGHT = 2.0     # weight of playing time for kids whose main value is something else
 
 @dataclass
 class Prospect:
@@ -318,15 +321,18 @@ class MapScouting:
 
     def _ai_offers(self, engine: "Engine") -> None:
         """Powerhouses chase the best kids: the top schools of his region chase
-        anyone good, the national top four chase legends. Offer styles differ."""
+        anyone good, the national top five (전국 명문) chase legends. Offer styles differ."""
         teams = [t for t in engine.world.teams if not t.is_user]
-        national = sorted(teams, key=lambda t: -t.reputation)[:4]
+        national = sorted(teams, key=lambda t: -t.reputation)[:5]
         for pr in self.prospects:
             local = sorted((t for t in teams if t.region == pr.region), key=lambda t: -t.reputation)[:3]
             chasers = set(t.id for t in local if t.reputation >= 0.45 and
                           (pr.legend_id or pr.player.overall() >= 30))
             if pr.legend_id:
+                # Everyone hears of a legend: the national powers, and every
+                # mid-table-or-better school of his region (it can offer him the field).
                 chasers |= {t.id for t in national}
+                chasers |= {t.id for t in teams if t.region == pr.region and t.reputation >= TIER_MID}
             for t in teams:
                 if t.id in chasers:
                     pr.ai_offers[t.id] = _ai_style(t)
@@ -519,23 +525,40 @@ class MapScouting:
         return []
 
     # ------------------------------------------------------------ commits
-    def appeal(self, engine: "Engine", pr: Prospect, team: "Team") -> float:
+    @staticmethod
+    def playing_time(p: Player, team: "Team", classmates: list[Player] = ()) -> float:
+        """0-1: his chance to start by his second year. Freshman-year depth does not
+        matter (he expects to wait a year), so the rivals are this school's current
+        first-years and the classmates already coming, about as good as he is.
+        A 부포지션 is a way onto the field too (at its own, lower glove)."""
+        rivals = [q for q in team.roster if q.grade == 1] + list(classmates)
+        if p.is_pitcher:
+            n = sum(1 for q in rivals if q.is_pitcher and q.pitching_rating() >= 0.9 * p.pitching_rating())
+            return 1 / (1 + n / 2)              # a staff has room for two or three real arms
+        bar = 0.9 * p.overall()
+        best = 0.0
+        for pos, glove in p.positions().items():
+            n = sum(1 for q in rivals if not q.is_pitcher and q.position == pos and q.overall() >= bar)
+            best = max(best, (glove / max(1.0, p.fielding)) / (1 + n))
+        return best
+
+    def appeal(self, engine: "Engine", pr: Prospect, team: "Team", classmates: list[Player] = ()) -> float:
         """How much this school's offer fits the kid. Highest wins."""
         user = team.is_user
         offer = (pr.offer or []) if user else pr.ai_offers.get(team.id, [])
         approached = (pr.offer is not None) if user else team.id in pr.ai_offers
         interviews = pr.interviews if user else (2 if approached else 0)
         p = pr.player
-        rivals = sum(1 for q in team.roster if q.position == p.position and q.grade < 3
-                     and q.overall() >= p.overall() * 0.9)
         terms = {
             "prestige": team.reputation,
             "hometown": 1.0 if team.region == pr.region else 0.6 if "dorm" in offer else 0.0,
-            "playing_time": 1.0 if "starter" in offer else 1 / (1 + rivals),
+            "playing_time": 1.0 if "starter" in offer else self.playing_time(p, team, classmates),
             "coach_trust": min(1.0, 0.4 * interviews) + (0.5 if "coaching" in offer else 0.0),
             "academics": 1.0 if "academics" in offer else 0.2,
         }
-        score = sum((3.0 if k == pr.values else 0.5) * v for k, v in terms.items())
+        # Every kid knows that who plays is who grows: playing time weighs for all.
+        score = sum((3.0 if k == pr.values else PLAYING_TIME_WEIGHT if k == "playing_time" else 0.5) * v
+                    for k, v in terms.items())
         score += 0.6 * team.reputation          # everyone likes a good school a little
         score += 0.4 if approached else -0.8    # walk-ins are rare
         # this save's family situation (부모 전근, 형의 진로 ...): fixed per kid and school
@@ -548,6 +571,7 @@ class MapScouting:
         w = engine.world
         out: list[tuple[str, Player]] = []
         room = {t.id: freshman_target(t) for t in w.teams}
+        coming: dict[str, list[Player]] = {t.id: [] for t in w.teams}   # classmates committed so far
         for pr in sorted(self.prospects, key=lambda x: (not x.legend_id, -x.player.overall())):
             if pr.enroll_year != year:
                 continue
@@ -555,8 +579,9 @@ class MapScouting:
                        (t.region == pr.region or t.id in pr.ai_offers or (t.is_user and pr.offer is not None))]
             if not options:
                 continue
-            team = max(options, key=lambda t: self.appeal(engine, pr, t))
+            team = max(options, key=lambda t: self.appeal(engine, pr, t, coming[t.id]))
             room[team.id] -= 1
+            coming[team.id].append(pr.player)
             pr.committed_to = team.id
             values = getattr(engine.hooks.transfers, "values", None)
             if values is not None:       # the same kid wants the same things at 16

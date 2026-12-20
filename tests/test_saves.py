@@ -103,3 +103,16 @@ def test_v9_save_grows_bodies(tmp_path):
         b = before[p.id]
         assert p.height_cm == pytest.approx(b.height_cm + 4)
         assert 8.99 <= p.weight_kg - b.weight_kg <= 16.01
+
+
+def test_v10_save_gets_sub_positions(tmp_path):
+    from hsb.engine import Engine
+    old = Engine.new(seed=4)
+    saves.save_slot(str(tmp_path), "1", old, {})
+    path = next(tmp_path.glob("1*"))
+    head, _, body = path.read_bytes().partition(b"\n")
+    path.write_bytes(head.replace(f'"version": {saves.SAVE_VERSION}'.encode(), b'"version": 10') + b"\n" + body)
+    eng, _ = saves.load_slot(str(tmp_path), "1")
+    fielders = [p for t in eng.world.teams for p in t.roster if not p.is_pitcher]
+    assert any(p.sub_fielding for p in fielders)
+    assert all(p.position not in p.sub_fielding for p in fielders)

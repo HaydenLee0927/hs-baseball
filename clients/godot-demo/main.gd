@@ -20,6 +20,7 @@ const PITCH_KO := {"slider": "슬라이더", "curve": "커브", "cutter": "커�
 	"sinker": "투심", "changeup": "체인지업", "splitter": "스플리터"}
 const POS_KO := {"P": "투수", "C": "포수", "1B": "1루", "2B": "2루", "3B": "3루",
 	"SS": "유격", "LF": "좌익", "CF": "중견", "RF": "우익"}
+const FIELD_POS := ["C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"]
 const ARM_SLOT_KO := {"over": "오버핸드", "three_quarter": "스리쿼터", "side": "사이드암", "under": "언더핸드"}
 const ORIGIN_KO := {"random": "일반 입학", "legend": "전설 유망주", "sibling": "졸업생 동생",
 	"son": "졸업생 아들", "transfer": "전학생", "scouted": "스카우트 영입"}
@@ -715,12 +716,19 @@ func _plan_option(p: Dictionary) -> OptionButton:
 			keys.append("pitch:")
 			for pk in PITCH_KO:
 				keys.append("pitch:" + pk)
+		elif k == "fielding":
+			keys.append(k)
+			for pos in FIELD_POS:   # 부포지션 수비 연습
+				if pos != p["position"]:
+					keys.append("fielding:" + pos)
 		else:
 			keys.append(k)
 	var plan: Dictionary = p["plan"]
 	var current: String = plan["focus"]
 	if current == "pitch":
 		current = "pitch:" + ("" if plan["pitch"] == null else str(plan["pitch"]))
+	elif current == "fielding" and plan.get("position") != null and plan["position"] != p["position"]:
+		current = "fielding:" + str(plan["position"])
 	var coach_pick := _plan_text(p, current)
 	for i in keys.size():
 		var k: String = keys[i]
@@ -732,6 +740,9 @@ func _plan_option(p: Dictionary) -> OptionButton:
 		elif k.begins_with("pitch:"):
 			var pk := k.substr(6)
 			text = "변화구: " + PITCH_KO[pk] + ("" if p["pitches"].has(pk) else " (신규)")
+		elif k.begins_with("fielding:"):
+			var pos := k.substr(9)
+			text = "부포지션 수비: " + POS_KO[pos] + ("" if p.get("sub_fielding", {}).has(pos) else " (신규)")
 		else:
 			text = _drill_short(k)
 		opt.add_item(text, i)
@@ -747,6 +758,8 @@ func _plan_text(p: Dictionary, current: String) -> String:
 	if current.begins_with("pitch:"):
 		var pk := current.substr(6)
 		return "변화구" if pk == "" else "변화구: " + PITCH_KO[pk]
+	if current.begins_with("fielding:"):
+		return "부포지션 수비: " + POS_KO[current.substr(9)]
 	return _drill_short(current)
 
 
@@ -773,8 +786,14 @@ func _render_detail() -> void:
 		for k in [["stuff", "구위"], ["control", "제구"], ["stamina", "스태미나"]]:
 			ab.add_child(_bar_row(k[1], p[k[0]], 0, 100, d.get(k[0], 0.0)))
 	ab.add_child(_section("타격·수비"))
-	for k in [["contact", "컨택"], ["power", "파워"], ["eye", "선구안"], ["speed", "주력"], ["fielding", "수비"]]:
+	for k in [["contact", "컨택"], ["power", "파워"], ["eye", "선구안"], ["speed", "주력"]]:
 		ab.add_child(_bar_row(k[1], p[k[0]], 0, 100, d.get(k[0], 0.0)))
+	ab.add_child(_bar_row("수비 (%s)" % POS_KO.get(p["position"], p["position"]), p["fielding"], 0, 100, d.get("fielding", 0.0)))
+	var subs: Dictionary = p.get("sub_fielding", {})
+	if not subs.is_empty():   # 부포지션: each with its own fielding rating
+		ab.add_child(_section("부포지션 수비"))
+		for pos in subs:
+			ab.add_child(_bar_row(POS_KO.get(pos, pos), subs[pos], 0, 100, 0.0))
 
 	if p["is_pitcher"]:
 		var pi := _tab_page("구종")
@@ -908,10 +927,13 @@ func _on_plan_selected(index: int, id: String, opt: OptionButton) -> void:
 	if key.begins_with("pitch:"):
 		msg["focus"] = "pitch"
 		msg["pitch"] = null if key == "pitch:" else key.substr(6)
+	elif key.begins_with("fielding:"):
+		msg["focus"] = "fielding"
+		msg["position"] = key.substr(9)
 	if _call(msg).is_empty():
 		return
 	var p := _find(id)
-	p["plan"] = {"focus": msg["focus"], "intensity": "normal", "pitch": msg.get("pitch")}
+	p["plan"] = {"focus": msg["focus"], "intensity": "normal", "pitch": msg.get("pitch"), "position": msg.get("position")}
 	p["auto"] = false   # picking from the menu takes the player off auto
 	_render()
 

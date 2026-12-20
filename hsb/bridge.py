@@ -112,11 +112,12 @@ def player_row(engine: Engine, p: Player) -> dict:
         "stamina": r(p.stamina), "pitches": {k: r(v) for k, v in p.pitches.items()},
         "contact": r(p.contact), "power": r(p.power), "eye": r(p.eye),
         "speed": r(p.speed), "fielding": r(p.fielding),
+        "sub_fielding": {k: r(v) for k, v in p.sub_fielding.items()},   # 부포지션 -> its own fielding
         "fatigue": r(p.fatigue), "morale": r(p.morale), "injury_weeks": p.injury_weeks,
         "origin": p.origin, "look": look(p),
         # with throws this picks one of the 8 pitching-form sprites
         "arm_slot": getattr(p, "arm_slot", "three_quarter"),
-        "plan": {"focus": a.focus, "intensity": a.intensity, "pitch": a.pitch},
+        "plan": {"focus": a.focus, "intensity": a.intensity, "pitch": a.pitch, "position": a.position},
         "auto": engine.is_auto(p.id),   # the head coach picks the drill each week
     }
 
@@ -134,7 +135,8 @@ def lineup_view(engine: Engine) -> dict:
                 "tired" if p.fatigue >= 70 else "")
         return {"id": p.id, "name": p.name, "grade": p.grade, "position": p.position, "bats": p.bats,
                 "contact": r(p.contact), "power": r(p.power), "eye": r(p.eye), "speed": r(p.speed),
-                "fielding": r(p.fielding), "fatigue": r(p.fatigue), "injury_weeks": p.injury_weeks,
+                "fielding": r(p.fielding), "sub_fielding": {k: r(v) for k, v in p.sub_fielding.items()},
+                "fatigue": r(p.fatigue), "injury_weeks": p.injury_weeks,
                 "suspended_weeks": p.suspended_weeks, "warn": warn, "is_pitcher": p.is_pitcher,
                 "promised": p.id in team.promised, "replaces": "", "look": look(p)}
     in_lineup = {p.id for p in players} | (set(team.lineup_plan.order) if team.lineup_plan else set())
@@ -541,7 +543,7 @@ def handle(session: Session, msg: dict) -> dict:
         return {"state": {**state(session.engine), "ironman": session.ironman}}
     if cmd == "assign":
         engine.set_assignment(msg["player_id"], Assignment(
-            msg["focus"], msg.get("intensity", "normal"), msg.get("pitch")))
+            msg["focus"], msg.get("intensity", "normal"), msg.get("pitch"), msg.get("position")))
         return {}
     if cmd == "auto":
         engine.set_auto(msg["player_id"], bool(msg.get("on", True)))
