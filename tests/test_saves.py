@@ -88,3 +88,18 @@ def test_saves_are_compressed_and_old_uncompressed_saves_still_load(tmp_path):
     (tmp_path / "old.hsbsave").write_bytes(header.encode() + b"\n" + pickle.dumps(s.engine))
     engine, _ = saves.load_slot(tmp_path, "old")
     assert json.loads(json.dumps(state(engine))) == before
+
+
+def test_v9_save_grows_bodies(tmp_path):
+    from hsb.engine import Engine
+    old = Engine.new(seed=4)
+    saves.save_slot(str(tmp_path), "1", old, {})
+    path = next(tmp_path.glob("1*"))
+    head, _, body = path.read_bytes().partition(b"\n")
+    path.write_bytes(head.replace(f'"version": {saves.SAVE_VERSION}'.encode(), b'"version": 9') + b"\n" + body)
+    eng, _ = saves.load_slot(str(tmp_path), "1")
+    before = {p.id: p for t in old.world.teams for p in t.roster}
+    for p in (p for t in eng.world.teams for p in t.roster):
+        b = before[p.id]
+        assert p.height_cm == pytest.approx(b.height_cm + 4)
+        assert 8.99 <= p.weight_kg - b.weight_kg <= 16.01

@@ -104,8 +104,10 @@ class Player:
     # ------------------------------------------------------------ caps
     def velocity_cap(self) -> float:
         """Top velocity the current body can reach. Moves as he grows."""
-        base = 120 + (self.height_cm - 165) * 0.55 + (self.weight_kg - 55) * 0.40
-        return min(158.0, base + 20 * self.con.potential) - self.velo_cap_loss
+        # Bodies as real HS players (3rd year ~182 cm, ~80 kg). The top talents
+        # (potential > .75) climb steeply: 10-20 arms at 150 km/h nationwide, as in 2026.
+        base = 120 + (self.height_cm - 169) * 0.55 + (self.weight_kg - 70) * 0.40
+        return min(158.0, base + 22 * self.con.potential + 100 * max(0.0, self.con.potential - 0.75)) - self.velo_cap_loss
 
     def stuff_cap(self) -> float:
         return 35 + 45 * self.con.potential + 15 * self.con.frame
@@ -121,7 +123,7 @@ class Player:
         return 35 + 50 * self.con.potential - 25 * self.con.pull_tendency
 
     def power_cap(self) -> float:
-        return (25 + (self.weight_kg - 55) * 1.1 + 40 * self.con.frame * (0.5 + self.con.potential)
+        return (25 + (self.weight_kg - 72) * 1.1 + 40 * self.con.frame * (0.5 + self.con.potential)
                 + 28 * self.con.pull_tendency)
 
     def eye_cap(self) -> float:
@@ -130,7 +132,7 @@ class Player:
     def speed_cap(self) -> float:
         # Heavier bodies are slower, so strength work has a cost for runners.
         return (35 + 20 * self.con.potential + 45 * self.con.speed_talent
-                - max(0.0, self.weight_kg - 75) * 0.6)
+                - max(0.0, self.weight_kg - 90) * 0.6)
 
     def fielding_cap(self) -> float:
         return 40 + 55 * self.con.potential
@@ -258,7 +260,7 @@ def generate_player(rng: random.Random, grade: int = 1, position: str | None = N
     # A first-year is partway to adult height depending on growth type.
     progress = {"early": 0.985, "normal": 0.965, "late": 0.93}[con.growth_type]
     height = con.height_final_cm * progress
-    weight = 52 + (height - 165) * 0.6 + con.frame * 10 + rng.gauss(0, 3)
+    weight = 59 + (height - 165) * 0.6 + con.frame * 10 + rng.gauss(0, 3)
     p = Player(id=new_id(rng), name=name or random_name(rng), grade=grade, position=position,
                throws="L" if rng.random() < LEFTY_THROW_SHARE[position] else "R",
                bats="L" if rng.random() < 0.3 else "R",

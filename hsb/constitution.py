@@ -40,7 +40,7 @@ def roll_constitution(rng: random.Random, quality: float = 0.5) -> Constitution:
     potential = _clamp(rng.betavariate(2 + 3 * quality, 5 - 2 * quality), 0.05, 1.0)
     return Constitution(
         growth_type=rng.choices(GROWTH_TYPES, weights=[25, 50, 25])[0],
-        height_final_cm=rng.gauss(180, 5.5),
+        height_final_cm=rng.gauss(184, 5.5),
         frame=rng.random(),
         spin_tendency=_clamp(rng.gauss(0, 0.5), -1.0, 1.0),
         command_talent=rng.betavariate(2.2, 2.2),

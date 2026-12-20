@@ -73,7 +73,7 @@ def generated_seeds(offset: int) -> list[LegendSeed]:
             else min(0.96, max(0.8, rng.gauss(0.91, 0.03))), 2)}
         if pos == "P":
             con.update(rng.choice([
-                {"height_final_cm": round(rng.uniform(186, 193)), "frame": 0.9},     # power arm
+                {"height_final_cm": round(rng.uniform(189, 196)), "frame": 0.9},     # power arm
                 {"command_talent": round(rng.uniform(0.93, 0.99), 2)},              # pinpoint
                 {"spin_tendency": rng.choice([-0.8, 0.8]), "frame": 0.75},          # spin
             ]))

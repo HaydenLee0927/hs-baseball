@@ -71,8 +71,18 @@ def gain(current: float, cap: float, base: float, rng: random.Random) -> float:
     return base * (room / (room + 25)) * rng.uniform(0.6, 1.4)
 
 
+def weight_limit(p: Player) -> float:
+    """The most weight his frame holds (strength work and natural filling out stop here)."""
+    return 70 + (p.height_cm - 170) * 0.8 + 18 * p.con.frame
+
+
+NATURAL_WEIGHT_GAIN = 0.06     # kg a week: teenagers fill out (~3 kg a year) without weight work
+
+
 def grow_body(p: Player, week_of_year: int) -> None:
-    """Natural height growth. Late bloomers keep growing into their third year."""
+    """Natural growth: weight fills out, height grows (late bloomers into their third year)."""
+    if p.weight_kg < weight_limit(p):
+        p.weight_kg += NATURAL_WEIGHT_GAIN
     remaining = p.con.height_final_cm - p.height_cm
     if remaining <= 0:
         return
@@ -138,8 +148,7 @@ def train_week(p: Player, a: Assignment, rng: random.Random,
         p.pitches[pitch] = cur + gain(cur, p.pitch_cap(pitch), base * p.pitch_learn_rate(pitch), rng)
     elif a.focus == "strength":
         # Adds weight the frame can hold: raises the velocity and power caps.
-        limit = 62 + (p.height_cm - 170) * 0.8 + 18 * p.con.frame
-        if p.weight_kg < limit:
+        if p.weight_kg < weight_limit(p):
             p.weight_kg += rng.uniform(0.2, 0.6) * efficiency
         # A stronger body also adds some 구위 and stamina, at a small cost in speed.
         p.stuff = clamp(p.stuff + gain(p.stuff, p.stuff_cap(), base * 0.4, rng))

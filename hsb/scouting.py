@@ -708,7 +708,7 @@ def _describe(p: Player) -> str:
 def _adult_velocity_cap(p: Player) -> float:
     """Velocity cap once he is fully grown (scouts project the body)."""
     h, wt = p.height_cm, p.weight_kg
-    p.height_cm, p.weight_kg = p.con.height_final_cm, wt + (p.con.height_final_cm - h) * 0.6 + 6 * p.con.frame
+    p.height_cm, p.weight_kg = p.con.height_final_cm, wt + (p.con.height_final_cm - h) * 0.6 + 6 * p.con.frame + 8   # +8: filling out in HS
     try:
         return p.velocity_cap()
     finally:
@@ -717,7 +717,7 @@ def _adult_velocity_cap(p: Player) -> float:
 
 def _adult_power_cap(p: Player) -> float:
     wt = p.weight_kg
-    p.weight_kg = wt + (p.con.height_final_cm - p.height_cm) * 0.6 + 6 * p.con.frame
+    p.weight_kg = wt + (p.con.height_final_cm - p.height_cm) * 0.6 + 6 * p.con.frame + 8
     try:
         return p.power_cap()
     finally:

@@ -26,7 +26,7 @@ from typing import Callable
 
 from .engine import Engine
 
-SAVE_VERSION = 9
+SAVE_VERSION = 10
 SUFFIX = ".hsbsave"
 
 
@@ -107,11 +107,27 @@ def _v8_rng_legends(engine: Engine) -> Engine:
     return engine
 
 
+def _v9_real_bodies(engine: Engine) -> Engine:
+    """v10 made bodies like real HS players (+4 cm adult height, ~+9-16 kg) and
+    re-centred the velocity and power caps on them: grow the old save's players
+    the same way, so their caps stay where they were."""
+    w = engine.world
+    players = [p for t in w.teams for p in t.roster] + [p for ps in w.incoming.values() for p in ps]
+    players += [pr.player for pr in getattr(engine.hooks.scouting, "prospects", [])]
+    for p in players:
+        p.con.height_final_cm += 4
+        p.height_cm += 4
+        p.weight_kg += 9 + 3.5 * (min(3, max(1, p.grade)) - 1)
+    for g in w.graduates:
+        g.constitution.height_final_cm += 4
+    return engine
+
+
 # version -> function upgrading the unpickled engine to version + 1
 MIGRATIONS: dict[int, Callable[[Engine], Engine]] = {1: _v1_map_scouting, 2: _v2_season_events,
                                                      3: _v3_transfer_market, 4: _v4_national_draft,
                                                      5: _v5_career, 6: _v6_coaches_rivals, 7: _v7_ai_coaches,
-                                                     8: _v8_rng_legends}
+                                                     8: _v8_rng_legends, 9: _v9_real_bodies}
 
 _SLOT_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 

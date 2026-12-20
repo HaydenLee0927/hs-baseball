@@ -9,7 +9,7 @@ import copy
 from typing import Protocol, Sequence
 
 from .player import Player
-from .training import Assignment, max_pitches
+from .training import Assignment, max_pitches, weight_limit
 
 
 class TrainingPolicy(Protocol):
@@ -171,8 +171,7 @@ class AutoCoach:
             elif drill == "pitch":
                 room[drill] = AdaptiveCoach._pitch_room(b)
             elif drill == "strength":
-                limit = 62 + (b.height_cm - 170) * 0.8 + 18 * b.con.frame
-                room[drill] = max(0.0, limit - b.weight_kg) * 2.0
+                room[drill] = max(0.0, weight_limit(b) - b.weight_kg) * 2.0
             else:
                 room[drill] = b.cap(drill) - getattr(b, drill)
         focus = max(room, key=lambda k: room[k] * weights[k])

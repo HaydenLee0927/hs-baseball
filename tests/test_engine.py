@@ -347,7 +347,7 @@ def test_national_draft_board():
     assert board[0]["player_id"] == "alum" and picks["alum"] == (1, 1)
     ours = {p.id for p in seniors}
     assert set(picks) - {"alum"} <= ours
-    assert 70 <= len(picks) <= 100                # the world is the whole country (102 schools)
+    assert 70 <= len(picks) <= 101                # the world is the whole country (102 schools), + alum
     assert sum(x["position"] == "P" for x in board) >= 40
     gone = go_to_college(seniors, picks, w.year, random.Random(2))
     assert gone and all(c.draft_year in (w.year + 2, w.year + 4) for c in gone)
